@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>コンピュータークリエイト 2.0 - 論理回路＆コンピューター制作ゲーム</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 上部ツールバー -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon">🖥️</span>
+      <div>
+        <h1>コンピュータークリエイト <span class="ver-badge">2.0</span></h1>
+        <span class="brand-sub">ブロック×電線×オンライン コンピューター制作</span>
+      </div>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnPlayPause" class="btn btn-primary" title="シミュレーション実行/一時停止">⏸️ 実行中</button>
+      <button id="btnStep" class="btn btn-secondary" title="1ティックだけ進める">⏭️ 1ステップ</button>
+      <select id="selectSpeed" class="select-input" title="シミュレーション速度">
+        <option value="200">低速</option>
+        <option value="70" selected>標準</option>
+        <option value="25">高速</option>
+      </select>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnTutorial" class="btn btn-accent">🎓 チュートリアル</button>
+      <button id="btnSamples" class="btn btn-secondary">📦 サンプル回路</button>
+      <button id="btnSave" class="btn btn-secondary">💾 保存</button>
+      <button id="btnLoad" class="btn btn-secondary">📂 読込</button>
+      <button id="btnResetView" class="btn btn-ghost" title="視点を中央に戻す">🎯 視点</button>
+      <button id="btnClear" class="btn btn-danger-ghost">🗑️ 全消去</button>
+    </div>
+  </header>
+
+  <!-- メインワークスペース -->
+  <div class="workspace">
+    <!-- 左サイドバー：一新されたブロック一覧（専用） -->
+    <aside class="palette">
+      <div class="palette-head">
+        <div class="palette-title">
+          <strong>🧩 ブロック一覧</strong>
+          <span id="blockTotalBadge" class="badge">66種</span>
+        </div>
+        <input id="paletteSearch" type="text" class="search-input" placeholder="🔍 ブロックを検索 (例: XOR, 文字, オンライン)...">
+        <div id="paletteCatTabs" class="palette-cat-tabs"></div>
+      </div>
+
+      <div id="paletteList" class="palette-list"></div>
+    </aside>
+
+    <!-- 中央：回路キャンバス -->
+    <main class="canvas-stage">
+      <canvas id="circuitCanvas"></canvas>
+
+      <!-- 右下：ブロック情報・設定パネル -->
+      <aside id="blockInspector" class="inspector-floating">
+        <div class="inspector-head">
+          <div class="inspector-title">⚙️ ブロック情報・設定</div>
+          <button id="btnToggleInspector" class="icon-btn" title="折りたたむ">▾</button>
+        </div>
+        <div id="inspectorContent">
+          <div id="inspectorBody" class="inspector-body">
+            左のブロックをボードへドラッグ（引っ張ってドロップ）すると配置されます。<br>
+            ブロックをクリックするとここに専用設定が表示されます。
+          </div>
+          <div id="inspectorControls" class="inspector-controls"></div>
+        </div>
+      </aside>
+
+      <!-- チュートリアルパネル -->
+      <section id="tutorialPanel" class="tutorial-panel">
+        <div class="tut-header">
+          <span id="tutProgress" class="tut-badge">Lesson 1 / 6</span>
+          <button id="btnCloseTutorial" class="icon-btn" title="チュートリアルを閉じる">✕</button>
+        </div>
+        <h3 id="tutTitle">Lesson 1</h3>
+        <p id="tutSummary" class="tut-summary"></p>
+        <p id="tutHint" class="tut-hint hidden"></p>
+        <div id="tutClearBanner" class="tut-clear hidden">🎉 クリア！次のレッスンへ進めます！</div>
+        <div class="tut-actions">
+          <button id="btnTutPrev" class="btn btn-ghost">◀ 前へ</button>
+          <button id="btnTutHint" class="btn btn-secondary">💡 ヒント</button>
+          <button id="btnTutSolution" class="btn btn-secondary">✨ お手本配置</button>
+          <button id="btnTutNext" class="btn btn-primary">次へ ▶</button>
+        </div>
+      </section>
+
+      <!-- 下部操作ヒントバー -->
+      <div class="bottom-hint">
+        <span><strong>配置:</strong> 左パレットからドラッグ</span>
+        <span><strong>電線接続:</strong> ピン同士をドラッグ</span>
+        <span><strong>右クリック:</strong> メニュー（複製・削除）</span>
+        <span><strong>移動・拡大:</strong> 空白ドラッグ / ホイール</span>
+        <span id="statusCounts" class="status-counts">ブロック: 0 / 電線: 0</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- サンプル回路モーダル -->
+  <div id="samplesModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>📦 サンプル回路をロード</h2>
+        <button id="btnCloseSamples" class="icon-btn">✕</button>
+      </div>
+      <p class="modal-sub">クリックすると現在のボードにすぐ動くお手本コンピューター回路を読み込みます。</p>
+      <div id="samplesList" class="samples-list"></div>
+    </div>
+  </div>
+
+  <!-- 確認モーダル -->
+  <div id="confirmModal" class="modal-overlay hidden">
+    <div class="modal-card modal-small">
+      <h3 id="confirmTitle">確認</h3>
+      <p id="confirmMsg" class="modal-sub"></p>
+      <div class="modal-actions">
+        <button id="btnConfirmCancel" class="btn btn-secondary">キャンセル</button>
+        <button id="btnConfirmOk" class="btn btn-danger">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右クリックメニュー -->
+  <div id="contextMenu" class="context-menu hidden">
+    <button id="ctxDuplicate" class="ctx-item">📋 複製</button>
+    <button id="ctxDelete" class="ctx-item ctx-danger">🗑️ 削除</button>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Firebase Compat SDK (file:/// および HTTP/HTTPS 両対応) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <!-- スクリプト（file:/// 直接起動対応） -->
+  <script src="js/firebase_online.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/simulator.js"></script>
+  <script src="js/tutorials.js"></script>
+  <script src="js/canvas_editor.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

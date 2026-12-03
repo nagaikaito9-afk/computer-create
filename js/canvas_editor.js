@@ -1,0 +1,1149 @@
+/**
+ * コンピュータークリエイト - インタラクティブ回路キャンバスエディタ
+ * ブロック描画・ドラッグ配置・両方向ピン配線・パン/ズーム・リアルタイム通電アニメーションを担当。
+ */
+(function (global) {
+  'use strict';
+
+  global.ComputerCreate = global.ComputerCreate || {};
+
+  // 7セグメント点灯パターン (0〜F) [a,b,c,d,e,f,g]
+  const SEG7_PATTERNS = [
+    [1, 1, 1, 1, 1, 1, 0], // 0
+    [0, 1, 1, 0, 0, 0, 0], // 1
+    [1, 1, 0, 1, 1, 0, 1], // 2
+    [1, 1, 1, 1, 0, 0, 1], // 3
+    [0, 1, 1, 0, 0, 1, 1], // 4
+    [1, 0, 1, 1, 0, 1, 1], // 5
+    [1, 0, 1, 1, 1, 1, 1], // 6
+    [1, 1, 1, 0, 0, 0, 0], // 7
+    [1, 1, 1, 1, 1, 1, 1], // 8
+    [1, 1, 1, 1, 0, 1, 1], // 9
+    [1, 1, 1, 0, 1, 1, 1], // A
+    [0, 0, 1, 1, 1, 1, 1], // b
+    [1, 0, 0, 1, 1, 1, 0], // C
+    [0, 1, 1, 1, 1, 0, 1], // d
+    [1, 0, 0, 1, 1, 1, 1], // E
+    [1, 0, 0, 0, 1, 1, 1]  // F
+  ];
+
+  class CircuitCanvasEditor {
+    constructor(canvas, simulator, callbacks) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.sim = simulator;
+      this.callbacks = callbacks || {};
+
+      // カメラ状態（パン・ズーム）
+      this.camX = 0;
+      this.camY = 0;
+      this.zoom = 1.0;
+
+      // 選択・操作状態
+      this.selectedBlockId = null;
+      this.selectedWireId = null;
+      this.hoverPin = null;
+
+      this.draggingBlock = null;
+      this.dragOffsetX = 0;
+      this.dragOffsetY = 0;
+      this.dragStartScreenX = 0;
+      this.dragStartScreenY = 0;
+      this.dragMoved = false;
+
+      this.wiringStart = null; // { blockId, pinId, side: 'out' | 'in' }
+      this.mouseWorldX = 0;
+      this.mouseWorldY = 0;
+
+      this.panning = false;
+      this.panStartX = 0;
+      this.panStartY = 0;
+      this.panCamStartX = 0;
+      this.panCamStartY = 0;
+
+      this.activeMomentaryBlock = null;
+      this.animPhase = 0;
+      this.imageCache = new Map();
+
+      this._bindEvents();
+    }
+
+    resize() {
+      const parent = this.canvas.parentElement;
+      if (!parent) return;
+      const w = parent.clientWidth || window.innerWidth;
+      const h = parent.clientHeight || window.innerHeight;
+      if (this.canvas.width !== w || this.canvas.height !== h) {
+        this.canvas.width = w;
+        this.canvas.height = h;
+      }
+    }
+
+    screenToWorld(sx, sy) {
+      return {
+        x: (sx - this.camX) / this.zoom,
+        y: (sy - this.camY) / this.zoom
+      };
+    }
+
+    getViewCenterWorld() {
+      return this.screenToWorld(this.canvas.width / 2, this.canvas.height / 2);
+    }
+
+    resetCamera() {
+      this.camX = 0;
+      this.camY = 0;
+      this.zoom = 1.0;
+    }
+
+    getPinWorldPos(block, side, pinIndex) {
+      const def = global.ComputerCreate.BLOCK_MAP[block.type];
+      const list = side === 'in' ? def.inputs : def.outputs;
+      const count = list.length;
+      const headerH = 22;
+      const usableH = def.height - headerH;
+      const spacing = usableH / (count + 1);
+      return {
+        x: side === 'in' ? block.x : block.x + def.width,
+        y: block.y + headerH + spacing * (pinIndex + 1)
+      };
+    }
+
+    findPinAt(wx, wy) {
+      const hitR = 11 / Math.max(0.6, this.zoom);
+      for (let i = this.sim.blocks.length - 1; i >= 0; i--) {
+        const b = this.sim.blocks[i];
+        const def = global.ComputerCreate.BLOCK_MAP[b.type];
+
+        for (let j = 0; j < def.outputs.length; j++) {
+          const p = this.getPinWorldPos(b, 'out', j);
+          if (Math.hypot(wx - p.x, wy - p.y) <= hitR) {
+            return { blockId: b.id, pinId: def.outputs[j].id, side: 'out', x: p.x, y: p.y };
+          }
+        }
+        for (let j = 0; j < def.inputs.length; j++) {
+          const p = this.getPinWorldPos(b, 'in', j);
+          if (Math.hypot(wx - p.x, wy - p.y) <= hitR) {
+            return { blockId: b.id, pinId: def.inputs[j].id, side: 'in', x: p.x, y: p.y };
+          }
+        }
+      }
+      return null;
+    }
+
+    findBlockAt(wx, wy) {
+      for (let i = this.sim.blocks.length - 1; i >= 0; i--) {
+        const b = this.sim.blocks[i];
+        const def = global.ComputerCreate.BLOCK_MAP[b.type];
+        if (wx >= b.x && wx <= b.x + def.width && wy >= b.y && wy <= b.y + def.height) {
+          return b;
+        }
+      }
+      return null;
+    }
+
+    findWireAt(wx, wy) {
+      const threshold = 9 / Math.max(0.6, this.zoom);
+      for (let i = this.sim.wires.length - 1; i >= 0; i--) {
+        const w = this.sim.wires[i];
+        const pts = this._getWireCurvePoints(w);
+        if (!pts) continue;
+        // ベジェ曲線を16分割して点との最短距離を計算
+        for (let s = 0; s <= 16; s++) {
+          const t = s / 16;
+          const mt = 1 - t;
+          const px =
+            mt * mt * mt * pts.x1 +
+            3 * mt * mt * t * pts.cx1 +
+            3 * mt * t * t * pts.cx2 +
+            t * t * t * pts.x2;
+          const py =
+            mt * mt * mt * pts.y1 +
+            3 * mt * mt * t * pts.cy1 +
+            3 * mt * t * t * pts.cy2 +
+            t * t * t * pts.y2;
+          if (Math.hypot(wx - px, wy - py) <= threshold) {
+            return w;
+          }
+        }
+      }
+      return null;
+    }
+
+    _getWireCurvePoints(wire) {
+      const src = this.sim.getBlock(wire.fromBlockId);
+      const dst = this.sim.getBlock(wire.toBlockId);
+      if (!src || !dst) return null;
+      const srcDef = global.ComputerCreate.BLOCK_MAP[src.type];
+      const dstDef = global.ComputerCreate.BLOCK_MAP[dst.type];
+      const srcIdx = srcDef.outputs.findIndex((p) => p.id === wire.fromPin);
+      const dstIdx = dstDef.inputs.findIndex((p) => p.id === wire.toPin);
+      if (srcIdx < 0 || dstIdx < 0) return null;
+
+      const p1 = this.getPinWorldPos(src, 'out', srcIdx);
+      const p2 = this.getPinWorldPos(dst, 'in', dstIdx);
+      const dx = Math.max(40, Math.abs(p2.x - p1.x) * 0.5);
+      return {
+        x1: p1.x,
+        y1: p1.y,
+        cx1: p1.x + dx,
+        cy1: p1.y,
+        cx2: p2.x - dx,
+        cy2: p2.y,
+        x2: p2.x,
+        y2: p2.y,
+        active: !!src.outputValues[wire.fromPin]
+      };
+    }
+
+    _bindEvents() {
+      this.canvas.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const w = this.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+
+        const blk = this.findBlockAt(w.x, w.y);
+        const wire = blk ? null : this.findWireAt(w.x, w.y);
+        if (blk) {
+          this.selectedBlockId = blk.id;
+          this.selectedWireId = null;
+          if (typeof this.callbacks.onSelectionChange === 'function') {
+            this.callbacks.onSelectionChange(blk);
+          }
+        } else if (wire) {
+          this.selectedWireId = wire.id;
+          this.selectedBlockId = null;
+        }
+
+        if (typeof this.callbacks.onContextMenu === 'function') {
+          this.callbacks.onContextMenu({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            block: blk,
+            wire: wire
+          });
+        }
+      });
+
+      this.canvas.addEventListener('mousedown', (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const w = this.screenToWorld(sx, sy);
+        this.mouseWorldX = w.x;
+        this.mouseWorldY = w.y;
+
+        // 中クリックでパン
+        if (e.button === 1) {
+          this.panning = true;
+          this.panStartX = sx;
+          this.panStartY = sy;
+          this.panCamStartX = this.camX;
+          this.panCamStartY = this.camY;
+          return;
+        }
+        if (e.button !== 0) return;
+
+        // 1. ピン判定（電線配線開始）
+        const pin = this.findPinAt(w.x, w.y);
+        if (pin) {
+          this.wiringStart = pin;
+          return;
+        }
+
+        // 2. ブロック判定
+        const blk = this.findBlockAt(w.x, w.y);
+        if (blk) {
+          this.selectedBlockId = blk.id;
+          this.selectedWireId = null;
+          this.draggingBlock = blk;
+          this.dragOffsetX = w.x - blk.x;
+          this.dragOffsetY = w.y - blk.y;
+          this.dragStartScreenX = sx;
+          this.dragStartScreenY = sy;
+          this.dragMoved = false;
+
+          // プッシュボタンは押下中ON
+          const def = global.ComputerCreate.BLOCK_MAP[blk.type];
+          if (def.momentary) {
+            blk.state.pressed = true;
+            this.activeMomentaryBlock = blk;
+          }
+          if (typeof this.callbacks.onSelectionChange === 'function') {
+            this.callbacks.onSelectionChange(blk);
+          }
+          return;
+        }
+
+        // 3. 電線選択判定
+        const wire = this.findWireAt(w.x, w.y);
+        if (wire) {
+          this.selectedWireId = wire.id;
+          this.selectedBlockId = null;
+          if (typeof this.callbacks.onSelectionChange === 'function') {
+            this.callbacks.onSelectionChange(null);
+          }
+          return;
+        }
+
+        // 4. 空白ドラッグでパン
+        this.selectedBlockId = null;
+        this.selectedWireId = null;
+        if (typeof this.callbacks.onSelectionChange === 'function') {
+          this.callbacks.onSelectionChange(null);
+        }
+        this.panning = true;
+        this.panStartX = sx;
+        this.panStartY = sy;
+        this.panCamStartX = this.camX;
+        this.panCamStartY = this.camY;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const w = this.screenToWorld(sx, sy);
+        this.mouseWorldX = w.x;
+        this.mouseWorldY = w.y;
+
+        if (this.panning) {
+          this.camX = this.panCamStartX + (sx - this.panStartX);
+          this.camY = this.panCamStartY + (sy - this.panStartY);
+          return;
+        }
+
+        if (this.draggingBlock) {
+          if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 4) {
+            this.dragMoved = true;
+          }
+          if (this.dragMoved) {
+            const rawX = w.x - this.dragOffsetX;
+            const rawY = w.y - this.dragOffsetY;
+            this.draggingBlock.x = Math.round(rawX / 10) * 10;
+            this.draggingBlock.y = Math.round(rawY / 10) * 10;
+          }
+          return;
+        }
+
+        this.hoverPin = this.findPinAt(w.x, w.y);
+      });
+
+      window.addEventListener('mouseup', () => {
+        if (this.activeMomentaryBlock) {
+          this.activeMomentaryBlock.state.pressed = false;
+          this.activeMomentaryBlock = null;
+        }
+
+        if (this.wiringStart) {
+          const endPin = this.findPinAt(this.mouseWorldX, this.mouseWorldY);
+          if (endPin && endPin.side !== this.wiringStart.side && endPin.blockId !== this.wiringStart.blockId) {
+            const outPin = this.wiringStart.side === 'out' ? this.wiringStart : endPin;
+            const inPin = this.wiringStart.side === 'in' ? this.wiringStart : endPin;
+            const added = this.sim.addWire(outPin.blockId, outPin.pinId, inPin.blockId, inPin.pinId);
+            if (added) {
+              this._notifyChange('電線を接続しました');
+            } else if (this.sim.lastWireError) {
+              this._notifyChange('⚠️ ' + this.sim.lastWireError);
+            }
+          }
+          this.wiringStart = null;
+        }
+
+        if (this.draggingBlock) {
+          if (!this.dragMoved) {
+            // ドラッグしていなければブロッククリック動作（スイッチ切替等）
+            const def = global.ComputerCreate.BLOCK_MAP[this.draggingBlock.type];
+            if (def.onClick) {
+              def.onClick(this.draggingBlock.state);
+              this._notifyChange();
+            }
+          } else {
+            this._notifyChange();
+          }
+          this.draggingBlock = null;
+        }
+
+        this.panning = false;
+      });
+
+      this.canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+        const before = this.screenToWorld(sx, sy);
+
+        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+        this.zoom = Math.max(0.4, Math.min(2.2, this.zoom * factor));
+
+        this.camX = sx - before.x * this.zoom;
+        this.camY = sy - before.y * this.zoom;
+      }, { passive: false });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          if (this.selectedBlockId) {
+            this.sim.removeBlock(this.selectedBlockId);
+            this.selectedBlockId = null;
+            this._notifyChange('ブロックを削除しました');
+          } else if (this.selectedWireId) {
+            this.sim.removeWire(this.selectedWireId);
+            this.selectedWireId = null;
+            this._notifyChange('電線を切断しました');
+          }
+        }
+      });
+    }
+
+    _notifyChange(toastMsg) {
+      if (typeof this.callbacks.onCircuitChange === 'function') {
+        this.callbacks.onCircuitChange(toastMsg);
+      }
+    }
+
+    render() {
+      this.resize();
+      const ctx = this.ctx;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      this.animPhase = (this.animPhase + 0.6) % 24;
+
+      // 背景
+      ctx.fillStyle = '#0f131c';
+      ctx.fillRect(0, 0, w, h);
+
+      // グリッド描画
+      this._drawGrid(ctx, w, h);
+
+      ctx.save();
+      ctx.translate(this.camX, this.camY);
+      ctx.scale(this.zoom, this.zoom);
+
+      // 電線描画
+      for (let i = 0; i < this.sim.wires.length; i++) {
+        this._drawWire(ctx, this.sim.wires[i]);
+      }
+
+      // 配線中の仮電線
+      if (this.wiringStart) {
+        ctx.save();
+        ctx.strokeStyle = '#4fc3f7';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(this.wiringStart.x, this.wiringStart.y);
+        ctx.lineTo(this.mouseWorldX, this.mouseWorldY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // ブロック描画
+      for (let i = 0; i < this.sim.blocks.length; i++) {
+        this._drawBlock(ctx, this.sim.blocks[i]);
+      }
+
+      ctx.restore();
+    }
+
+    _drawGrid(ctx, w, h) {
+      const step = 20 * this.zoom;
+      if (step < 8) return;
+      const offsetX = ((this.camX % step) + step) % step;
+      const offsetY = ((this.camY % step) + step) % step;
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = offsetX; x < w; x += step) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+      }
+      for (let y = offsetY; y < h; y += step) {
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+      }
+      ctx.stroke();
+    }
+
+    _drawWire(ctx, wire) {
+      const pts = this._getWireCurvePoints(wire);
+      if (!pts) return;
+      const isSelected = wire.id === this.selectedWireId;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts.x1, pts.y1);
+      ctx.bezierCurveTo(pts.cx1, pts.cy1, pts.cx2, pts.cy2, pts.x2, pts.y2);
+
+      if (pts.active) {
+        ctx.shadowColor = '#00e676';
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = '#00e676';
+        ctx.lineWidth = isSelected ? 5 : 3.5;
+        ctx.stroke();
+
+        // 通電パルスアニメーション
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#b9f6ca';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 18]);
+        ctx.lineDashOffset = -this.animPhase;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = isSelected ? '#4fc3f7' : '#4a5568';
+        ctx.lineWidth = isSelected ? 4 : 2.5;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawBlock(ctx, b) {
+      const def = global.ComputerCreate.BLOCK_MAP[b.type];
+      const isSelected = b.id === this.selectedBlockId;
+
+      // 本体カード
+      ctx.save();
+      ctx.fillStyle = '#1b2130';
+      ctx.strokeStyle = isSelected ? '#4fc3f7' : '#354058';
+      ctx.lineWidth = isSelected ? 2.5 : 1.5;
+      this._roundRect(ctx, b.x, b.y, def.width, def.height, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // ヘッダー帯
+      ctx.fillStyle = def.color;
+      this._roundRectTop(ctx, b.x, b.y, def.width, 22, 8);
+      ctx.fill();
+
+      // ヘッダー文字
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.name, b.x + def.width / 2, b.y + 11);
+
+      // ブロック固有の中身表示
+      this._drawBlockInner(ctx, b, def);
+
+      // ピン描画
+      ctx.font = '10px monospace';
+      for (let i = 0; i < def.inputs.length; i++) {
+        const pin = def.inputs[i];
+        const pos = this.getPinWorldPos(b, 'in', i);
+        const val = b.inputValues[pin.id];
+        const isHover = this.hoverPin && this.hoverPin.blockId === b.id && this.hoverPin.pinId === pin.id && this.hoverPin.side === 'in';
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, isHover ? 6.5 : 5, 0, Math.PI * 2);
+        ctx.fillStyle = val ? '#00e676' : '#263238';
+        ctx.fill();
+        ctx.strokeStyle = isHover ? '#ffffff' : val ? '#b9f6ca' : '#90a4ae';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = '#b0bec5';
+        ctx.textAlign = 'left';
+        ctx.fillText(pin.label, pos.x + 8, pos.y + 0.5);
+      }
+
+      for (let i = 0; i < def.outputs.length; i++) {
+        const pin = def.outputs[i];
+        const pos = this.getPinWorldPos(b, 'out', i);
+        const val = b.outputValues[pin.id];
+        const isHover = this.hoverPin && this.hoverPin.blockId === b.id && this.hoverPin.pinId === pin.id && this.hoverPin.side === 'out';
+
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, isHover ? 6.5 : 5, 0, Math.PI * 2);
+        ctx.fillStyle = val ? '#00e676' : '#1e2738';
+        ctx.fill();
+        ctx.strokeStyle = isHover ? '#ffffff' : val ? '#b9f6ca' : '#4fc3f7';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        ctx.fillStyle = '#cfd8dc';
+        ctx.textAlign = 'right';
+        ctx.fillText(pin.label, pos.x - 8, pos.y + 0.5);
+      }
+
+      ctx.restore();
+    }
+
+    _drawBlockInner(ctx, b, def) {
+      const cx = b.x + def.width / 2;
+      const cy = b.y + 22 + (def.height - 22) / 2;
+
+      if (b.type === 'switch') {
+        ctx.fillStyle = b.state.on ? '#00e676' : '#37474f';
+        this._roundRect(ctx, cx - 22, cy - 10, 44, 20, 10);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(b.state.on ? cx + 11 : cx - 11, cy, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (b.type === 'button') {
+        ctx.fillStyle = b.state.pressed ? '#ff7043' : '#546e7a';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.pressed ? 'ON' : 'PUSH', cx, cy + 0.5);
+      } else if (b.type === 'clock') {
+        ctx.fillStyle = b.state.out ? '#00e676' : '#90a4ae';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${b.state.effSpeed || b.state.speed}x`, cx + 2, cy + 1);
+      } else if (b.type === 'number_val') {
+        ctx.fillStyle = '#0e141f';
+        this._roundRect(ctx, cx - 26, cy - 14, 52, 28, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 15px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(b.state.value ?? 0), cx, cy + 1);
+      } else if (b.type === 'text_val') {
+        ctx.fillStyle = '#0e141f';
+        this._roundRect(ctx, b.x + 34, cy - 15, def.width - 68, 30, 5);
+        ctx.fill();
+        ctx.fillStyle = b.state.powered ? '#fde047' : '#64748b';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((b.state.text || '').slice(0, 7) || '""', cx, cy + 1);
+      } else if (b.type === 'color_val') {
+        const col = b.state.color || '#38bdf8';
+        ctx.fillStyle = col;
+        this._roundRect(ctx, cx - 28, cy - 13, 56, 26, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      } else if (b.type === 'text_file') {
+        const content = (b.state.content || '').slice(0, 500);
+        const fname = b.state.fileName || '未選択';
+        ctx.fillStyle = '#0d1512';
+        this._roundRect(ctx, b.x + 8, b.y + 28, def.width - 16, def.height - 36, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#2e7d32';
+        ctx.stroke();
+
+        ctx.fillStyle = '#81c784';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`📄 ${fname.slice(0, 18)} (${content.length}/500)`, b.x + 14, b.y + 42);
+
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '10px "Segoe UI", sans-serif';
+        const display = content || '左下パネルからテキストファイル(.txt)を読み込んでください';
+        const lineLen = 20;
+        const maxLines = 11;
+        let lineIdx = 0;
+        const paragraphs = display.split(/\r?\n/);
+        for (let p = 0; p < paragraphs.length && lineIdx < maxLines; p++) {
+          const para = paragraphs[p];
+          if (para.length === 0) { lineIdx++; continue; }
+          for (let pos = 0; pos < para.length && lineIdx < maxLines; pos += lineLen) {
+            ctx.fillText(para.slice(pos, pos + lineLen), b.x + 14, b.y + 58 + lineIdx * 13);
+            lineIdx++;
+          }
+        }
+      } else if (b.type === 'comment_box') {
+        const txt = (b.state.comment || '').slice(0, 50);
+        ctx.fillStyle = '#fef08a';
+        this._roundRect(ctx, b.x + 6, b.y + 26, def.width - 12, def.height - 32, 6);
+        ctx.fill();
+        ctx.fillStyle = '#422006';
+        ctx.font = 'bold 11px "Segoe UI", sans-serif';
+        ctx.textAlign = 'left';
+        const lineLen = 15;
+        for (let i = 0; i < 4; i++) {
+          const seg = txt.slice(i * lineLen, (i + 1) * lineLen);
+          if (!seg) break;
+          ctx.fillText(seg, b.x + 12, b.y + 40 + i * 14);
+        }
+      } else if (b.type === 'random_gen') {
+        ctx.fillStyle = '#0e141f';
+        this._roundRect(ctx, cx - 20, cy - 18, 40, 36, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffb74d';
+        ctx.font = 'bold 16px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(b.state.value ?? 0), cx, cy + 1);
+      } else if (b.type === 'blocker') {
+        const cut = !!b.state.activeCut;
+        ctx.fillStyle = cut ? '#ef5350' : '#00e676';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(cut ? '⛔ 遮断中' : '⚡ 通電中', cx + 4, cy + 1);
+      } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
+        ctx.fillStyle = '#e1bee7';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(def.short, cx, cy - 10);
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 13px monospace';
+        ctx.fillText(`=${b.state.result ?? 0}`, cx, cy + 14);
+      } else if (b.type === 'scr_prep') {
+        ctx.fillStyle = b.state.ready ? '#69f0ae' : '#90a4ae';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.ready ? 'READY' : 'OFF', cx, cy + 1);
+      } else if (b.type === 'scr_bg') {
+        ctx.fillStyle = b.state.effColor || b.state.bgColor || '#1e293b';
+        this._roundRect(ctx, cx - 18, cy - 12, 36, 24, 5);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else if (b.type === 'scr_res') {
+        const r = b.state.res || 9;
+        ctx.fillStyle = '#ffcc80';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${r}×${r}`, cx, cy + 1);
+      } else if (b.type === 'scr_text') {
+        ctx.fillStyle = b.state.effColor || b.state.color || '#ffffff';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText((b.state.text || '').slice(0, 8), cx, cy - 5);
+        ctx.fillStyle = '#90a4ae';
+        ctx.font = '10px monospace';
+        ctx.fillText(`Sz:${b.state.size || 5}`, cx, cy + 10);
+      } else if (b.type === 'scr_ctrl') {
+        ctx.fillStyle = b.state.effColor || b.state.color || '#38bdf8';
+        this._roundRect(ctx, cx - 10, cy - 14, 20, 20, 4);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`(${b.state.x},${b.state.y})`, cx + 4, cy + 20);
+      } else if (b.type === 'scr_move') {
+        ctx.fillStyle = b.state.effColor || b.state.color || '#facc15';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.pattern || 'horizontal', cx, cy + 12);
+      } else if (b.type === 'scr_image') {
+        ctx.fillStyle = b.state.imageDataUrl ? '#69f0ae' : '#90a4ae';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.imageDataUrl ? '🖼️ 読込済' : '🖼️ 未選択', cx, cy + 1);
+      } else if (b.type === 'scr_display') {
+        this._drawScreenMonitor(ctx, b);
+      } else if (b.type === 'net_connect') {
+        const st = b.state.status || 'off';
+        const label =
+          st === 'connected' ? '🟢 Firebase' :
+            st === 'connecting' ? '🟡 接続中' :
+              st === 'local_only' ? '🔵 タブ同期' : '⚪ OFF';
+        ctx.fillStyle = st === 'connected' ? '#69f0ae' : st === 'local_only' ? '#7dd3fc' : '#94a3b8';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, cx, cy - 6);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '10px monospace';
+        ctx.fillText(`Room:${(b.state.roomId || 'room1').slice(0, 8)}`, cx, cy + 10);
+      } else if (b.type === 'net_send') {
+        ctx.fillStyle = b.state.active ? '#38bdf8' : '#64748b';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`CH:${(b.state.channel || 'ch1').slice(0, 8)}`, cx + 4, cy - 4);
+        ctx.fillStyle = b.state.active ? '#69f0ae' : '#94a3b8';
+        ctx.font = '10px sans-serif';
+        ctx.fillText(b.state.active ? '📡 送信中' : '待機中', cx + 4, cy + 12);
+      } else if (b.type === 'net_recv') {
+        ctx.fillStyle = b.state.active ? '#7dd3fc' : '#64748b';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`CH:${(b.state.channel || 'ch1').slice(0, 8)}`, cx - 2, cy - 6);
+        const lv = b.state.lastVal;
+        const valText =
+          lv && typeof lv === 'object' && lv.__kind === 'num' ? `NUM:${lv.value}` :
+          lv && typeof lv === 'object' && lv.__kind === 'color' ? `COL:${lv.color}` :
+          lv && typeof lv === 'object' && lv.__kind === 'text' ? `"${String(lv.text || '').slice(0, 6)}"` :
+          `VAL:${lv ? 1 : 0}`;
+        ctx.fillStyle = lv ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(valText, cx - 2, cy + 11);
+      } else if (b.type === 'net_chat_send') {
+        ctx.fillStyle = b.state.sentFlash > 0 ? '#69f0ae' : '#cbd5e1';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`CH:${(b.state.channel || 'chat1').slice(0, 8)}`, cx + 2, cy - 8);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '10px sans-serif';
+        ctx.fillText((b.state.message || '').slice(0, 10), cx + 2, cy + 10);
+      } else if (b.type === 'net_chat_recv') {
+        ctx.fillStyle = '#09131e';
+        this._roundRect(ctx, b.x + 36, b.y + 28, def.width - 72, def.height - 36, 6);
+        ctx.fill();
+        ctx.strokeStyle = b.state.active ? '#38bdf8' : '#334155';
+        ctx.stroke();
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`CH:${(b.state.channel || 'chat1').slice(0, 8)}`, b.x + 42, b.y + 40);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '11px "Segoe UI", sans-serif';
+        const m = (b.state.text || '(受信待ち)').slice(0, 50);
+        for (let i = 0; i < 4; i++) {
+          const line = m.slice(i * 11, (i + 1) * 11);
+          if (!line) break;
+          ctx.fillText(line, b.x + 42, b.y + 56 + i * 14);
+        }
+      } else if (b.type === 'net_block_send') {
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`CH:${(b.state.channel || 'blk1').slice(0, 8)}`, cx + 4, cy - 8);
+        ctx.fillStyle = b.state.active ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(`対象:${(b.state.targetName || '未接続').slice(0, 8)}`, cx + 4, cy + 10);
+      } else if (b.type === 'net_block_recv') {
+        const mx = b.x + 36;
+        const my = b.y + 30;
+        const mw = def.width - 72;
+        const mh = def.height - 40;
+        ctx.fillStyle = '#09111b';
+        this._roundRect(ctx, mx, my, mw, mh, 6);
+        ctx.fill();
+        ctx.strokeStyle = b.state.active ? '#38bdf8' : '#334155';
+        ctx.stroke();
+
+        const snap = b.state.snap;
+        if (snap && snap.name) {
+          // 受信したブロックをミニチュアとして表示
+          ctx.fillStyle = '#1b2232';
+          this._roundRect(ctx, mx + 8, my + 8, mw - 16, mh - 16, 6);
+          ctx.fill();
+          ctx.strokeStyle = snap.active ? '#00e676' : '#475569';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = snap.color || '#0284c7';
+          this._roundRectTop(ctx, mx + 8, my + 8, mw - 16, 18, 6);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(snap.name.slice(0, 10), mx + mw / 2, my + 17);
+
+          ctx.fillStyle = snap.active ? '#69f0ae' : '#cbd5e1';
+          ctx.font = 'bold 11px monospace';
+          ctx.fillText((snap.summary || '').slice(0, 12), mx + mw / 2, my + 44);
+        } else {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('ブロック受信待ち', mx + mw / 2, my + mh / 2);
+        }
+      } else if (b.type === 'net_temp_chat') {
+        const mx = b.x + 42;
+        const my = b.y + 28;
+        const mw = def.width - 80;
+        const mh = def.height - 36;
+        ctx.fillStyle = '#08111c';
+        this._roundRect(ctx, mx, my, mw, mh, 6);
+        ctx.fill();
+        ctx.strokeStyle = b.state.active ? '#38bdf8' : '#334155';
+        ctx.stroke();
+
+        const msgs = Array.isArray(b.state.messages) ? b.state.messages : [];
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText(`CH:${(b.state.channel || 'tchat1').slice(0, 8)} (${msgs.length}/10)`, mx + 6, my + 12);
+
+        ctx.font = '10px "Segoe UI", sans-serif';
+        if (msgs.length === 0) {
+          ctx.fillStyle = '#64748b';
+          ctx.fillText('一時チャット(最大20字)', mx + 6, my + 32);
+        } else {
+          msgs.forEach((item, idx) => {
+            ctx.fillStyle = idx === msgs.length - 1 ? '#fde047' : '#e2e8f0';
+            ctx.fillText(`• ${String(item.text || '').slice(0, 14)}`, mx + 6, my + 28 + idx * 14);
+          });
+        }
+      } else if (b.type === 'keypad4') {
+        ctx.fillStyle = '#111622';
+        this._roundRect(ctx, b.x + 12, cy - 22, 56, 44, 6);
+        ctx.fill();
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 20px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(b.state.value), b.x + 40, cy - 2);
+        ctx.fillStyle = '#90a4ae';
+        ctx.font = '9px monospace';
+        ctx.fillText(b.state.value.toString(2).padStart(4, '0'), b.x + 40, cy + 14);
+      } else if (b.type === 'led') {
+        ctx.save();
+        if (b.state.on) {
+          ctx.shadowColor = '#00e676';
+          ctx.shadowBlur = 16;
+          ctx.fillStyle = '#00e676';
+        } else {
+          ctx.fillStyle = '#263238';
+        }
+        ctx.beginPath();
+        ctx.arc(cx + 4, cy, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#546e7a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      } else if (b.type === 'rgb_led') {
+        const col = `rgb(${b.state.r ? 255 : 35}, ${b.state.g ? 255 : 35}, ${b.state.b ? 255 : 35})`;
+        const anyOn = b.state.r || b.state.g || b.state.b;
+        ctx.save();
+        if (anyOn) {
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 18;
+        }
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(cx + 8, cy, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#607d8b';
+        ctx.stroke();
+        ctx.restore();
+      } else if (b.type === 'seg7') {
+        this._drawSevenSegment(ctx, b.x + 56, cy - 28, 44, 56, b.state.value || 0);
+      } else if (b.type === 'bin_to_char') {
+        ctx.fillStyle = '#0d141d';
+        this._roundRect(ctx, b.x + 54, b.y + 34, 72, 84, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#2e7d32';
+        ctx.stroke();
+        ctx.fillStyle = '#69f0ae';
+        ctx.font = 'bold 42px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.char || '·', b.x + 90, b.y + 74);
+        ctx.fillStyle = '#90a4ae';
+        ctx.font = '10px monospace';
+        ctx.fillText(`DEC:${b.state.code || 0}`, b.x + 90, b.y + 106);
+        ctx.fillText((b.state.code || 0).toString(2).padStart(7, '0'), b.x + 90, b.y + 136);
+      } else if (b.type === 'text_screen') {
+        ctx.fillStyle = '#08120c';
+        this._roundRect(ctx, b.x + 52, b.y + 30, 146, 194, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#43a047';
+        ctx.stroke();
+        ctx.fillStyle = '#69f0ae';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'left';
+        const txt = (b.state.text || '').slice(0, 50);
+        for (let idx = 0; idx < 5; idx++) {
+          const line = txt.slice(idx * 10, (idx + 1) * 10);
+          if (line) ctx.fillText(line, b.x + 58, b.y + 50 + idx * 20);
+        }
+        if (b.state.liveText !== null && b.state.liveText !== undefined) {
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
+        } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
+          ctx.fillStyle = '#ffd54f';
+          ctx.font = 'bold 16px monospace';
+          ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
+        }
+        ctx.fillStyle = '#4caf50';
+        ctx.font = '9px monospace';
+        ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
+      } else if (b.type === 'counter_dec') {
+        ctx.fillStyle = '#0e141f';
+        this._roundRect(ctx, cx - 18, cy - 16, 36, 32, 5);
+        ctx.fill();
+        ctx.fillStyle = '#4dd0e1';
+        ctx.font = 'bold 17px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(b.state.count || 0).padStart(2, '0'), cx, cy + 1);
+      } else if (b.type === 'counter_bin') {
+        const val = b.state.count || 0;
+        ctx.fillStyle = '#0e141f';
+        this._roundRect(ctx, cx - 22, cy - 20, 44, 40, 5);
+        ctx.fill();
+        ctx.fillStyle = '#64ffda';
+        ctx.font = 'bold 15px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(val), cx, cy - 4);
+        ctx.fillStyle = '#90a4ae';
+        ctx.font = '10px monospace';
+        ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy + 11);
+      } else if (b.type === 'reg4') {
+        const val = b.state.val || 0;
+        ctx.fillStyle = '#80cbc4';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy);
+      } else if (b.type === 'ram4') {
+        const addr = b.state.addr || 0;
+        const v = (b.state.mem && b.state.mem[addr]) || 0;
+        ctx.fillStyle = '#80deea';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`@${addr}: ${v.toString(16).toUpperCase()}`, cx + 4, cy);
+      } else if (b.type === 'buzzer') {
+        ctx.fillStyle = b.state.on ? '#ffee58' : '#78909c';
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.on ? '🔊' : '🔈', cx + 4, cy + 1);
+      } else {
+        // 汎用ショートラベル
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(def.short, cx, cy + 1);
+      }
+    }
+
+    _drawScreenMonitor(ctx, b) {
+      const mx = b.x + 42;
+      const my = b.y + 30;
+      const mw = 172;
+      const mh = 180;
+      const sd = b.state.screenData;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(mx, my, mw, mh);
+      ctx.clip();
+
+      if (!sd || !sd.ready) {
+        ctx.fillStyle = '#070a0f';
+        ctx.fillRect(mx, my, mw, mh);
+        ctx.fillStyle = '#475569';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('NO SIGNAL', mx + mw / 2, my + mh / 2);
+        ctx.restore();
+        ctx.strokeStyle = '#334155';
+        ctx.strokeRect(mx, my, mw, mh);
+        return;
+      }
+
+      // 背景色
+      ctx.fillStyle = sd.bgColor || '#111827';
+      ctx.fillRect(mx, my, mw, mh);
+
+      // 画像レイヤー
+      const layers = sd.layers || [];
+      layers.forEach((l) => {
+        if (l.kind === 'image' && l.dataUrl) {
+          let img = this.imageCache.get(l.dataUrl);
+          if (!img) {
+            img = new Image();
+            img.src = l.dataUrl;
+            this.imageCache.set(l.dataUrl, img);
+          }
+          if (img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, mx, my, mw, mh);
+          }
+        }
+      });
+
+      // 画素数グリッド（3x3〜25x25）
+      if (sd.res) {
+        const res = sd.res;
+        const cellW = mw / res;
+        const cellH = mh / res;
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        for (let i = 1; i < res; i++) {
+          ctx.moveTo(mx + i * cellW, my);
+          ctx.lineTo(mx + i * cellW, my + mh);
+          ctx.moveTo(mx, my + i * cellH);
+          ctx.lineTo(mx + mw, my + i * cellH);
+        }
+        ctx.stroke();
+
+        // ピクセル（操作・移動）レイヤー
+        layers.forEach((l) => {
+          if (l.kind === 'pixel') {
+            ctx.fillStyle = l.color || '#38bdf8';
+            ctx.fillRect(
+              mx + l.x * cellW + 1,
+              my + l.y * cellH + 1,
+              l.size * cellW - 2,
+              l.size * cellH - 2
+            );
+          }
+        });
+      }
+
+      // 文字レイヤー
+      layers.forEach((l) => {
+        if (l.kind === 'text') {
+          const pxSize = 8 + (l.size || 5) * 4;
+          ctx.fillStyle = l.color || '#ffffff';
+          ctx.font = `bold ${pxSize}px "Segoe UI", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(l.text || '', mx + mw / 2, my + mh / 2);
+        }
+      });
+
+      ctx.restore();
+      ctx.strokeStyle = '#ff8a65';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(mx, my, mw, mh);
+    }
+
+    _drawSevenSegment(ctx, x, y, w, h, value) {
+      ctx.fillStyle = '#0a0e14';
+      this._roundRect(ctx, x, y, w, h, 5);
+      ctx.fill();
+      const pat = SEG7_PATTERNS[value & 15] || SEG7_PATTERNS[0];
+      const pad = 7;
+      const segW = w - pad * 2;
+      const segH = (h - pad * 2) / 2;
+      const segs = [
+        [x + pad, y + pad, x + pad + segW, y + pad],                             // a
+        [x + pad + segW, y + pad, x + pad + segW, y + pad + segH],               // b
+        [x + pad + segW, y + pad + segH, x + pad + segW, y + pad + segH * 2],    // c
+        [x + pad, y + pad + segH * 2, x + pad + segW, y + pad + segH * 2],       // d
+        [x + pad, y + pad + segH, x + pad, y + pad + segH * 2],                  // e
+        [x + pad, y + pad, x + pad, y + pad + segH],                             // f
+        [x + pad, y + pad + segH, x + pad + segW, y + pad + segH]                // g
+      ];
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 4;
+      for (let i = 0; i < 7; i++) {
+        ctx.strokeStyle = pat[i] ? '#ff5252' : '#26181c';
+        ctx.beginPath();
+        ctx.moveTo(segs[i][0], segs[i][1]);
+        ctx.lineTo(segs[i][2], segs[i][3]);
+        ctx.stroke();
+      }
+    }
+
+    _roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    _roundRectTop(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.lineTo(x + w, y + h);
+      ctx.lineTo(x, y + h);
+      ctx.lineTo(x, y + r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+  }
+
+  global.ComputerCreate.CircuitCanvasEditor = CircuitCanvasEditor;
+})(window);

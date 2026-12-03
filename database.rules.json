@@ -1,0 +1,28 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "channels": {
+      "$roomId": {
+        ".read": "auth != null && $roomId.length <= 20",
+        ".write": "auth != null && $roomId.length <= 20 && (newData.val() == null || newData.hasChildren())",
+        "$channelId": {
+          "signal": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['value', 'ts']) && newData.child('ts').isNumber())"
+          },
+          "chat": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length <= 50 && newData.child('ts').isNumber())"
+          },
+          "blockSnap": {
+            ".validate": "newData.val() == null || (newData.hasChildren(['type', 'name', 'ts']) && newData.child('type').isString() && newData.child('name').isString() && newData.child('name').val().length <= 24)"
+          },
+          "tempChat": {
+            "$idx": {
+              ".validate": "newData.val() == null || ($idx.matches(/^[0-9]$/) && newData.hasChildren(['text', 'ts']) && newData.child('text').isString() && newData.child('text').val().length <= 20 && newData.child('ts').isNumber())"
+            }
+          }
+        }
+      }
+    }
+  }
+}

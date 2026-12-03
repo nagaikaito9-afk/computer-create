@@ -1,0 +1,1808 @@
+/**
+ * コンピュータークリエイト - 全36種類ブロック定義マスター
+ * カテゴリ別に論理ゲート・演算器・カウンタ・メモリ・変換器・入出力を定義
+ */
+(function (global) {
+  'use strict';
+
+  global.ComputerCreate = global.ComputerCreate || {};
+
+  const CATEGORIES = [
+    { id: 'input',   name: '⚡ 入力・電源',         color: '#ffb74d' },
+    { id: 'logic',   name: '⚙️ 基本論理ゲート',     color: '#4fc3f7' },
+    { id: 'math',    name: '🧮 演算・算術',         color: '#ba68c8' },
+    { id: 'memory',  name: '⏱️ カウンタ・メモリ',   color: '#4db6ac' },
+    { id: 'routing', name: '🔀 配線・タイミング',   color: '#90a4ae' },
+    { id: 'output',  name: '📺 出力・表示・変換',   color: '#81c784' },
+    { id: 'screen',  name: '🖥️ 画面シリーズ',       color: '#ff8a65' },
+    { id: 'online',  name: '🌐 オンラインシリーズ', color: '#38bdf8' }
+  ];
+
+  // ピン構造: { id, label }
+  // 各ブロックの evaluate(inputs, state, ctx) は出力オブジェクト { [outPinId]: 0 | 1 } を返す
+  const BLOCK_DEFS = [
+    // =========================================================
+    // 1. 入力・電源 (6種)
+    // =========================================================
+    {
+      type: 'power',
+      name: '電源',
+      short: 'VCC',
+      category: 'input',
+      color: '#ef6c00',
+      width: 96,
+      height: 54,
+      inputs: [],
+      outputs: [{ id: 'out', label: '1' }],
+      description: '常にON(1)の電力を供給する基本電源。',
+      evaluate: () => ({ out: 1 })
+    },
+    {
+      type: 'ground',
+      name: 'GND (0)',
+      short: 'GND',
+      category: 'input',
+      color: '#546e7a',
+      width: 96,
+      height: 54,
+      inputs: [],
+      outputs: [{ id: 'out', label: '0' }],
+      description: '常にOFF(0)を出力する基準グラウンド。',
+      evaluate: () => ({ out: 0 })
+    },
+    {
+      type: 'switch',
+      name: 'スイッチ',
+      short: 'SW',
+      category: 'input',
+      color: '#f57c00',
+      width: 104,
+      height: 58,
+      interactive: true,
+      inputs: [],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: 'クリックするたびにON(1)とOFF(0)を切り替える。',
+      initState: () => ({ on: false }),
+      onClick: (st) => { st.on = !st.on; },
+      evaluate: (inp, st) => ({ out: st.on ? 1 : 0 })
+    },
+    {
+      type: 'button',
+      name: 'プッシュボタン',
+      short: 'BTN',
+      category: 'input',
+      color: '#fb8c00',
+      width: 110,
+      height: 58,
+      interactive: true,
+      momentary: true,
+      inputs: [],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: '押している間だけON(1)を出力するボタン。',
+      initState: () => ({ pressed: false }),
+      evaluate: (inp, st) => ({ out: st.pressed ? 1 : 0 })
+    },
+    {
+      type: 'clock',
+      name: 'クロック',
+      short: 'CLK',
+      category: 'input',
+      color: '#ffa000',
+      width: 122,
+      height: 66,
+      interactive: true,
+      inputs: [{ id: 'spd', label: '数値' }],
+      outputs: [{ id: 'out', label: 'CLK' }],
+      description: '一定間隔で0と1を交互に出力。クリックで速度切替、または計算/数値ブロック接続で速度制御。',
+      initState: () => ({ speed: 1, out: 0, effSpeed: 1 }),
+      onClick: (st) => {
+        st.speed = st.speed === 1 ? 2 : st.speed === 2 ? 4 : 1;
+      },
+      evaluate: (inp, st, ctx) => {
+        const ext = (inp.spd && typeof inp.spd === 'object' && inp.spd.__kind === 'num')
+          ? Math.max(1, Math.min(16, Math.abs(inp.spd.value) || 1))
+          : null;
+        const spd = ext !== null ? ext : st.speed;
+        st.effSpeed = spd;
+        const period = Math.max(2, Math.round(16 / spd));
+        st.out = Math.floor(ctx.tick / period) % 2;
+        return { out: st.out };
+      }
+    },
+    {
+      type: 'number_val',
+      name: '数値',
+      short: 'NUM',
+      category: 'input',
+      color: '#ff8f00',
+      width: 112,
+      height: 64,
+      interactive: true,
+      inputs: [],
+      outputs: [{ id: 'val', label: '値' }],
+      description: '計算ブロック(+,-,×,÷,%)やクロック・テキスト画面に使う数値を出力。クリックで+1、右下パネルで任意入力。',
+      initState: () => ({ value: 5 }),
+      onClick: (st) => { st.value = (Number(st.value) || 0) + 1; },
+      evaluate: (inp, st) => ({ val: { __kind: 'num', value: Number(st.value) || 0 } })
+    },
+    {
+      type: 'text_val',
+      name: '文字',
+      short: 'STR',
+      category: 'input',
+      color: '#f57f17',
+      width: 132,
+      height: 70,
+      inputs: [{ id: 'pwr', label: '電気' }],
+      outputs: [{ id: 'out', label: '文字' }],
+      description: '数値ブロックの文章版。電源などの電気を接続すると設定した文章(最大50文字)を出力。テキスト画面やオンラインシリーズに接続可能。',
+      initState: () => ({ text: 'HELLO', powered: false }),
+      evaluate: (inp, st) => {
+        st.powered = !!inp.pwr;
+        if (!st.powered) return { out: 0 };
+        return { out: { __kind: 'text', text: String(st.text || '').slice(0, 50) } };
+      }
+    },
+    {
+      type: 'color_val',
+      name: '色ブロック',
+      short: 'COL',
+      category: 'input',
+      color: '#ec407a',
+      width: 116,
+      height: 66,
+      interactive: true,
+      inputs: [],
+      outputs: [{ id: 'col', label: '色' }],
+      description: '左下の設定で色を指定し、画面背景・画面文字表示・画面操作・画面移動の色ピンへ接続して使う。',
+      initState: () => ({ color: '#38bdf8' }),
+      onClick: (st) => {
+        const presets = ['#38bdf8', '#facc15', '#4ade80', '#f472b6', '#fb923c', '#a78bfa', '#ffffff', '#ef4444'];
+        const idx = presets.indexOf(st.color);
+        st.color = presets[(idx + 1) % presets.length];
+      },
+      evaluate: (inp, st) => ({ col: { __kind: 'color', color: st.color || '#38bdf8' } })
+    },
+    {
+      type: 'random_gen',
+      name: '乱数生成',
+      short: 'RNG',
+      category: 'input',
+      color: '#ff6f00',
+      width: 126,
+      height: 118,
+      interactive: true,
+      inputs: [{ id: 'clk', label: 'CLK' }],
+      outputs: [
+        { id: 'val', label: '値' },
+        { id: 'b0', label: 'B0' },
+        { id: 'b1', label: 'B1' },
+        { id: 'b2', label: 'B2' },
+        { id: 'b3', label: 'B3' }
+      ],
+      description: '便利ブロック：CLK立ち上がりまたはクリックで0〜15のランダムな数値と4bit信号を出力。',
+      initState: () => ({ value: 0, prevClk: 0 }),
+      onClick: (st) => { st.value = Math.floor(Math.random() * 16); },
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        if (clk && !st.prevClk) {
+          st.value = Math.floor(Math.random() * 16);
+        }
+        st.prevClk = clk;
+        return {
+          val: { __kind: 'num', value: st.value },
+          b0: (st.value >> 0) & 1,
+          b1: (st.value >> 1) & 1,
+          b2: (st.value >> 2) & 1,
+          b3: (st.value >> 3) & 1
+        };
+      }
+    },
+    {
+      type: 'keypad4',
+      name: '4bit数値入力',
+      short: 'NUM4',
+      category: 'input',
+      color: '#e65100',
+      width: 122,
+      height: 112,
+      interactive: true,
+      inputs: [],
+      outputs: [
+        { id: 'b0', label: '1' },
+        { id: 'b1', label: '2' },
+        { id: 'b2', label: '4' },
+        { id: 'b3', label: '8' }
+      ],
+      description: 'クリックで0〜15の数値を切り替え、4本の2進数ピンへ出力。',
+      initState: () => ({ value: 0 }),
+      onClick: (st) => { st.value = (st.value + 1) % 16; },
+      evaluate: (inp, st) => ({
+        b0: (st.value >> 0) & 1,
+        b1: (st.value >> 1) & 1,
+        b2: (st.value >> 2) & 1,
+        b3: (st.value >> 3) & 1
+      })
+    },
+
+    // =========================================================
+    // 2. 基本論理ゲート (8種)
+    // =========================================================
+    {
+      type: 'and',
+      name: 'AND',
+      short: 'AND',
+      category: 'logic',
+      color: '#0288d1',
+      width: 102,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: '入力AとBが両方1のときだけ1を出力。',
+      evaluate: (inp) => ({ out: (inp.a && inp.b) ? 1 : 0 })
+    },
+    {
+      type: 'or',
+      name: 'OR',
+      short: 'OR',
+      category: 'logic',
+      color: '#0277bd',
+      width: 102,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: '入力AとBのどちらかが1なら1を出力。',
+      evaluate: (inp) => ({ out: (inp.a || inp.b) ? 1 : 0 })
+    },
+    {
+      type: 'not',
+      name: 'NOT',
+      short: 'NOT',
+      category: 'logic',
+      color: '#039be5',
+      width: 98,
+      height: 56,
+      inputs: [{ id: 'a', label: 'A' }],
+      outputs: [{ id: 'out', label: '!A' }],
+      description: '入力を反転する（0→1、1→0）。',
+      evaluate: (inp) => ({ out: inp.a ? 0 : 1 })
+    },
+    {
+      type: 'nand',
+      name: 'NAND',
+      short: 'NAND',
+      category: 'logic',
+      color: '#01579b',
+      width: 106,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: 'ANDの否定。両方1のときだけ0を出力（万能ゲート）。',
+      evaluate: (inp) => ({ out: (inp.a && inp.b) ? 0 : 1 })
+    },
+    {
+      type: 'nor',
+      name: 'NOR',
+      short: 'NOR',
+      category: 'logic',
+      color: '#1565c0',
+      width: 102,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: 'ORの否定。両方0のときだけ1を出力（万能ゲート）。',
+      evaluate: (inp) => ({ out: (inp.a || inp.b) ? 0 : 1 })
+    },
+    {
+      type: 'xor',
+      name: 'XOR',
+      short: 'XOR',
+      category: 'logic',
+      color: '#00838f',
+      width: 102,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: '入力AとBが異なるときだけ1を出力（排他的論理和）。',
+      evaluate: (inp) => ({ out: (inp.a ? 1 : 0) !== (inp.b ? 1 : 0) ? 1 : 0 })
+    },
+    {
+      type: 'xnor',
+      name: 'XNOR',
+      short: 'XNOR',
+      category: 'logic',
+      color: '#00695c',
+      width: 106,
+      height: 66,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: '入力AとBが同じ値のときだけ1を出力。',
+      evaluate: (inp) => ({ out: (inp.a ? 1 : 0) === (inp.b ? 1 : 0) ? 1 : 0 })
+    },
+    {
+      type: 'buffer',
+      name: 'バッファ / 分岐',
+      short: 'BUF',
+      category: 'logic',
+      color: '#29b6f6',
+      width: 98,
+      height: 56,
+      inputs: [{ id: 'a', label: 'IN' }],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: '入力信号をそのまま中継・配線整理に使う。',
+      evaluate: (inp) => ({ out: inp.a ? 1 : 0 })
+    },
+
+    // =========================================================
+    // 3. 演算・算術 (5種)
+    // =========================================================
+    {
+      type: 'half_adder',
+      name: '半加算器',
+      short: 'HA',
+      category: 'math',
+      color: '#8e24aa',
+      width: 118,
+      height: 76,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [{ id: 'sum', label: 'S' }, { id: 'carry', label: 'C' }],
+      description: '1bit同士の足し算。和(S)と繰り上がり(C)を出力。',
+      evaluate: (inp) => {
+        const s = (inp.a ? 1 : 0) + (inp.b ? 1 : 0);
+        return { sum: s & 1, carry: (s >> 1) & 1 };
+      }
+    },
+    {
+      type: 'full_adder',
+      name: '全加算器',
+      short: 'FA',
+      category: 'math',
+      color: '#7b1fa2',
+      width: 122,
+      height: 94,
+      inputs: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+        { id: 'cin', label: 'Cin' }
+      ],
+      outputs: [
+        { id: 'sum', label: 'S' },
+        { id: 'cout', label: 'Cout' }
+      ],
+      description: '繰り上がり入力(Cin)込みで1bit足し算を行う。',
+      evaluate: (inp) => {
+        const s = (inp.a ? 1 : 0) + (inp.b ? 1 : 0) + (inp.cin ? 1 : 0);
+        return { sum: s & 1, cout: (s >> 1) & 1 };
+      }
+    },
+    {
+      type: 'adder4',
+      name: '4bit加算器',
+      short: 'ADD4',
+      category: 'math',
+      color: '#6a1b9a',
+      width: 136,
+      height: 186,
+      inputs: [
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 's0', label: 'S0' }, { id: 's1', label: 'S1' }, { id: 's2', label: 'S2' }, { id: 's3', label: 'S3' },
+        { id: 'cout', label: 'OVF' }
+      ],
+      description: '4bitの2進数AとBを加算し、結果S0〜S3と繰り上がりOVFを出力。',
+      evaluate: (inp) => {
+        const a = (inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3);
+        const b = (inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3);
+        const sum = a + b;
+        return {
+          s0: (sum >> 0) & 1,
+          s1: (sum >> 1) & 1,
+          s2: (sum >> 2) & 1,
+          s3: (sum >> 3) & 1,
+          cout: (sum >> 4) & 1
+        };
+      }
+    },
+    {
+      type: 'comparator',
+      name: '比較器 (CMP)',
+      short: 'CMP',
+      category: 'math',
+      color: '#9c27b0',
+      width: 122,
+      height: 94,
+      inputs: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+      outputs: [
+        { id: 'gt', label: 'A>B' },
+        { id: 'eq', label: 'A=B' },
+        { id: 'lt', label: 'A<B' }
+      ],
+      description: '入力AとBを比較し、大小・一致を出力。',
+      evaluate: (inp) => {
+        const a = inp.a ? 1 : 0;
+        const b = inp.b ? 1 : 0;
+        return { gt: a > b ? 1 : 0, eq: a === b ? 1 : 0, lt: a < b ? 1 : 0 };
+      }
+    },
+    {
+      type: 'alu1',
+      name: '1bit ALU',
+      short: 'ALU',
+      category: 'math',
+      color: '#ab47bc',
+      width: 126,
+      height: 112,
+      inputs: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+        { id: 'op0', label: 'OP0' },
+        { id: 'op1', label: 'OP1' }
+      ],
+      outputs: [{ id: 'out', label: 'OUT' }, { id: 'carry', label: 'CRY' }],
+      description: 'OP(00:AND, 01:OR, 10:XOR, 11:加算)で演算を切り替える1bit ALU。',
+      evaluate: (inp) => {
+        const a = inp.a ? 1 : 0;
+        const b = inp.b ? 1 : 0;
+        const op = (inp.op0 ? 1 : 0) | ((inp.op1 ? 1 : 0) << 1);
+        if (op === 0) return { out: a & b, carry: 0 };
+        if (op === 1) return { out: a | b, carry: 0 };
+        if (op === 2) return { out: a ^ b, carry: 0 };
+        return { out: a ^ b, carry: a & b };
+      }
+    },
+    {
+      type: 'math_add',
+      name: '足し算 (+)',
+      short: '+',
+      category: 'math',
+      color: '#8e24aa',
+      width: 144,
+      height: 212,
+      inputs: [
+        { id: 'numA', label: '数A' }, { id: 'numB', label: '数B' },
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 'numOut', label: '結果' },
+        { id: 'r0', label: 'R0' }, { id: 'r1', label: 'R1' }, { id: 'r2', label: 'R2' }, { id: 'r3', label: 'R3' },
+        { id: 'ovf', label: 'OVF' }
+      ],
+      description: '数値A + B（または4bit A+B）を計算。結果はクロックやテキスト画面にも接続可能。',
+      initState: () => ({ result: 0 }),
+      evaluate: (inp, st) => {
+        const hasNumA = inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num';
+        const hasNumB = inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num';
+        const a = hasNumA ? inp.numA.value : ((inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3));
+        const b = hasNumB ? inp.numB.value : ((inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3));
+        const res = a + b;
+        st.result = res;
+        const intRes = Math.floor(Math.abs(res));
+        return {
+          numOut: { __kind: 'num', value: res },
+          r0: (intRes >> 0) & 1,
+          r1: (intRes >> 1) & 1,
+          r2: (intRes >> 2) & 1,
+          r3: (intRes >> 3) & 1,
+          ovf: res > 15 ? 1 : 0
+        };
+      }
+    },
+    {
+      type: 'math_sub',
+      name: '引き算 (-)',
+      short: '-',
+      category: 'math',
+      color: '#7b1fa2',
+      width: 144,
+      height: 212,
+      inputs: [
+        { id: 'numA', label: '数A' }, { id: 'numB', label: '数B' },
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 'numOut', label: '結果' },
+        { id: 'r0', label: 'R0' }, { id: 'r1', label: 'R1' }, { id: 'r2', label: 'R2' }, { id: 'r3', label: 'R3' },
+        { id: 'neg', label: 'NEG' }
+      ],
+      description: '数値A - B（または4bit A-B）を計算。結果はクロックやテキスト画面にも接続可能。',
+      initState: () => ({ result: 0 }),
+      evaluate: (inp, st) => {
+        const hasNumA = inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num';
+        const hasNumB = inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num';
+        const a = hasNumA ? inp.numA.value : ((inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3));
+        const b = hasNumB ? inp.numB.value : ((inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3));
+        const diff = a - b;
+        st.result = diff;
+        const absVal = Math.floor(Math.abs(diff));
+        return {
+          numOut: { __kind: 'num', value: diff },
+          r0: (absVal >> 0) & 1,
+          r1: (absVal >> 1) & 1,
+          r2: (absVal >> 2) & 1,
+          r3: (absVal >> 3) & 1,
+          neg: diff < 0 ? 1 : 0
+        };
+      }
+    },
+    {
+      type: 'math_mul',
+      name: '掛け算 (×)',
+      short: '×',
+      category: 'math',
+      color: '#6a1b9a',
+      width: 144,
+      height: 212,
+      inputs: [
+        { id: 'numA', label: '数A' }, { id: 'numB', label: '数B' },
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 'numOut', label: '結果' },
+        { id: 'r0', label: 'R0' }, { id: 'r1', label: 'R1' }, { id: 'r2', label: 'R2' }, { id: 'r3', label: 'R3' },
+        { id: 'ovf', label: 'OVF' }
+      ],
+      description: '数値A × B（または4bit A×B）を計算。結果はクロックやテキスト画面にも接続可能。',
+      initState: () => ({ result: 0 }),
+      evaluate: (inp, st) => {
+        const hasNumA = inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num';
+        const hasNumB = inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num';
+        const a = hasNumA ? inp.numA.value : ((inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3));
+        const b = hasNumB ? inp.numB.value : ((inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3));
+        const res = a * b;
+        st.result = res;
+        const intRes = Math.floor(Math.abs(res));
+        return {
+          numOut: { __kind: 'num', value: res },
+          r0: (intRes >> 0) & 1,
+          r1: (intRes >> 1) & 1,
+          r2: (intRes >> 2) & 1,
+          r3: (intRes >> 3) & 1,
+          ovf: res > 15 ? 1 : 0
+        };
+      }
+    },
+    {
+      type: 'math_div',
+      name: '割り算 (÷)',
+      short: '÷',
+      category: 'math',
+      color: '#9c27b0',
+      width: 144,
+      height: 212,
+      inputs: [
+        { id: 'numA', label: '数A' }, { id: 'numB', label: '数B' },
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 'numOut', label: '結果' },
+        { id: 'r0', label: 'R0' }, { id: 'r1', label: 'R1' }, { id: 'r2', label: 'R2' }, { id: 'r3', label: 'R3' },
+        { id: 'err', label: 'ERR' }
+      ],
+      description: '数値A ÷ B（整数商）を計算。B=0でERR=1。結果はクロックやテキスト画面にも接続可能。',
+      initState: () => ({ result: 0 }),
+      evaluate: (inp, st) => {
+        const hasNumA = inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num';
+        const hasNumB = inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num';
+        const a = hasNumA ? inp.numA.value : ((inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3));
+        const b = hasNumB ? inp.numB.value : ((inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3));
+        if (b === 0) {
+          st.result = 0;
+          return { numOut: { __kind: 'num', value: 0 }, r0: 0, r1: 0, r2: 0, r3: 0, err: 1 };
+        }
+        const q = Math.floor(a / b);
+        st.result = q;
+        const intRes = Math.floor(Math.abs(q));
+        return {
+          numOut: { __kind: 'num', value: q },
+          r0: (intRes >> 0) & 1,
+          r1: (intRes >> 1) & 1,
+          r2: (intRes >> 2) & 1,
+          r3: (intRes >> 3) & 1,
+          err: 0
+        };
+      }
+    },
+    {
+      type: 'math_mod',
+      name: '余り (%)',
+      short: '%',
+      category: 'math',
+      color: '#ad1457',
+      width: 144,
+      height: 212,
+      inputs: [
+        { id: 'numA', label: '数A' }, { id: 'numB', label: '数B' },
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' }, { id: 'a2', label: 'A2' }, { id: 'a3', label: 'A3' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' }, { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' }
+      ],
+      outputs: [
+        { id: 'numOut', label: '結果' },
+        { id: 'r0', label: 'R0' }, { id: 'r1', label: 'R1' }, { id: 'r2', label: 'R2' }, { id: 'r3', label: 'R3' },
+        { id: 'err', label: 'ERR' }
+      ],
+      description: '数値A % B（余り）を計算。B=0でERR=1。結果はクロックやテキスト画面にも接続可能。',
+      initState: () => ({ result: 0 }),
+      evaluate: (inp, st) => {
+        const hasNumA = inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num';
+        const hasNumB = inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num';
+        const a = hasNumA ? inp.numA.value : ((inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1) | ((inp.a2 ? 1 : 0) << 2) | ((inp.a3 ? 1 : 0) << 3));
+        const b = hasNumB ? inp.numB.value : ((inp.b0 ? 1 : 0) | ((inp.b1 ? 1 : 0) << 1) | ((inp.b2 ? 1 : 0) << 2) | ((inp.b3 ? 1 : 0) << 3));
+        if (b === 0) {
+          st.result = 0;
+          return { numOut: { __kind: 'num', value: 0 }, r0: 0, r1: 0, r2: 0, r3: 0, err: 1 };
+        }
+        const m = a % b;
+        st.result = m;
+        const intRes = Math.floor(Math.abs(m));
+        return {
+          numOut: { __kind: 'num', value: m },
+          r0: (intRes >> 0) & 1,
+          r1: (intRes >> 1) & 1,
+          r2: (intRes >> 2) & 1,
+          r3: (intRes >> 3) & 1,
+          err: 0
+        };
+      }
+    },
+
+    // =========================================================
+    // 4. カウンタ・メモリ・フリップフロップ (7種)
+    // =========================================================
+    {
+      type: 'counter_dec',
+      name: 'カウント',
+      short: 'CNT',
+      category: 'memory',
+      color: '#00897b',
+      width: 126,
+      height: 82,
+      inputs: [
+        { id: 'clk', label: 'CLK' },
+        { id: 'rst', label: 'RST' }
+      ],
+      outputs: [
+        { id: 'carry', label: '10進C' },
+        { id: 'nz', label: '>0' }
+      ],
+      description: 'CLKがONになるたびに数字をカウント(0〜99)。10ごとにキャリー出力。RSTで0に戻す。',
+      initState: () => ({ count: 0, prevClk: 0, carry: 0 }),
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        const rst = inp.rst ? 1 : 0;
+        st.carry = 0;
+        if (rst) {
+          st.count = 0;
+        } else if (clk && !st.prevClk) {
+          st.count = (st.count + 1) % 100;
+          if (st.count % 10 === 0) st.carry = 1;
+        }
+        st.prevClk = clk;
+        return { carry: st.carry, nz: st.count > 0 ? 1 : 0 };
+      }
+    },
+    {
+      type: 'counter_bin',
+      name: '2進数カウント',
+      short: 'BIN4',
+      category: 'memory',
+      color: '#00796b',
+      width: 136,
+      height: 114,
+      inputs: [
+        { id: 'clk', label: 'CLK' },
+        { id: 'rst', label: 'RST' }
+      ],
+      outputs: [
+        { id: 'b0', label: 'B0(1)' },
+        { id: 'b1', label: 'B1(2)' },
+        { id: 'b2', label: 'B2(4)' },
+        { id: 'b3', label: 'B3(8)' }
+      ],
+      description: 'CLKのたびに0000〜1111(0〜15)を2進数でカウントし4本のピンに出力。',
+      initState: () => ({ count: 0, prevClk: 0 }),
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        const rst = inp.rst ? 1 : 0;
+        if (rst) {
+          st.count = 0;
+        } else if (clk && !st.prevClk) {
+          st.count = (st.count + 1) & 15;
+        }
+        st.prevClk = clk;
+        return {
+          b0: (st.count >> 0) & 1,
+          b1: (st.count >> 1) & 1,
+          b2: (st.count >> 2) & 1,
+          b3: (st.count >> 3) & 1
+        };
+      }
+    },
+    {
+      type: 'sr_latch',
+      name: 'SRラッチ',
+      short: 'SR',
+      category: 'memory',
+      color: '#009688',
+      width: 112,
+      height: 74,
+      inputs: [{ id: 's', label: 'S' }, { id: 'r', label: 'R' }],
+      outputs: [{ id: 'q', label: 'Q' }, { id: 'nq', label: '!Q' }],
+      description: 'Sで1を記憶、Rで0にリセットする1bit基本メモリ。',
+      initState: () => ({ q: 0 }),
+      evaluate: (inp, st) => {
+        if (inp.r) st.q = 0;
+        else if (inp.s) st.q = 1;
+        return { q: st.q, nq: st.q ? 0 : 1 };
+      }
+    },
+    {
+      type: 'd_ff',
+      name: 'Dフリップフロップ',
+      short: 'D-FF',
+      category: 'memory',
+      color: '#00695c',
+      width: 120,
+      height: 78,
+      inputs: [{ id: 'd', label: 'D' }, { id: 'clk', label: 'CLK' }],
+      outputs: [{ id: 'q', label: 'Q' }, { id: 'nq', label: '!Q' }],
+      description: 'CLK立ち上がりの瞬間にDの値を記憶する。',
+      initState: () => ({ q: 0, prevClk: 0 }),
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        if (clk && !st.prevClk) st.q = inp.d ? 1 : 0;
+        st.prevClk = clk;
+        return { q: st.q, nq: st.q ? 0 : 1 };
+      }
+    },
+    {
+      type: 't_ff',
+      name: 'Tフリップフロップ',
+      short: 'T-FF',
+      category: 'memory',
+      color: '#004d40',
+      width: 120,
+      height: 78,
+      inputs: [{ id: 't', label: 'T' }, { id: 'clk', label: 'CLK' }],
+      outputs: [{ id: 'q', label: 'Q' }, { id: 'nq', label: '!Q' }],
+      description: 'T=1のときCLK立ち上がりごとに出力を反転（2分周）。',
+      initState: () => ({ q: 0, prevClk: 0 }),
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        if (clk && !st.prevClk && inp.t) st.q = st.q ? 0 : 1;
+        st.prevClk = clk;
+        return { q: st.q, nq: st.q ? 0 : 1 };
+      }
+    },
+    {
+      type: 'reg4',
+      name: '4bitレジスタ',
+      short: 'REG4',
+      category: 'memory',
+      color: '#26a69a',
+      width: 136,
+      height: 148,
+      inputs: [
+        { id: 'd0', label: 'D0' }, { id: 'd1', label: 'D1' },
+        { id: 'd2', label: 'D2' }, { id: 'd3', label: 'D3' },
+        { id: 'clk', label: 'CLK' }, { id: 'rst', label: 'RST' }
+      ],
+      outputs: [
+        { id: 'q0', label: 'Q0' }, { id: 'q1', label: 'Q1' },
+        { id: 'q2', label: 'Q2' }, { id: 'q3', label: 'Q3' }
+      ],
+      description: 'CLK立ち上がりで4bitデータ(D0〜D3)を一括記憶するCPU用レジスタ。',
+      initState: () => ({ val: 0, prevClk: 0 }),
+      evaluate: (inp, st) => {
+        const clk = inp.clk ? 1 : 0;
+        if (inp.rst) {
+          st.val = 0;
+        } else if (clk && !st.prevClk) {
+          st.val = (inp.d0 ? 1 : 0) | ((inp.d1 ? 1 : 0) << 1) | ((inp.d2 ? 1 : 0) << 2) | ((inp.d3 ? 1 : 0) << 3);
+        }
+        st.prevClk = clk;
+        return {
+          q0: (st.val >> 0) & 1,
+          q1: (st.val >> 1) & 1,
+          q2: (st.val >> 2) & 1,
+          q3: (st.val >> 3) & 1
+        };
+      }
+    },
+    {
+      type: 'ram4',
+      name: 'ミニRAM (4×4bit)',
+      short: 'RAM',
+      category: 'memory',
+      color: '#00838f',
+      width: 146,
+      height: 170,
+      inputs: [
+        { id: 'a0', label: 'A0' }, { id: 'a1', label: 'A1' },
+        { id: 'd0', label: 'D0' }, { id: 'd1', label: 'D1' },
+        { id: 'd2', label: 'D2' }, { id: 'd3', label: 'D3' },
+        { id: 'we', label: 'WE' }
+      ],
+      outputs: [
+        { id: 'q0', label: 'Q0' }, { id: 'q1', label: 'Q1' },
+        { id: 'q2', label: 'Q2' }, { id: 'q3', label: 'Q3' }
+      ],
+      description: 'アドレス(A0,A1)で0〜3番地を選択。WE=1でD0〜D3を書き込み、常時読み出し。',
+      initState: () => ({ mem: [0, 0, 0, 0], addr: 0 }),
+      evaluate: (inp, st) => {
+        const addr = (inp.a0 ? 1 : 0) | ((inp.a1 ? 1 : 0) << 1);
+        st.addr = addr;
+        if (inp.we) {
+          st.mem[addr] = (inp.d0 ? 1 : 0) | ((inp.d1 ? 1 : 0) << 1) | ((inp.d2 ? 1 : 0) << 2) | ((inp.d3 ? 1 : 0) << 3);
+        }
+        const v = st.mem[addr] || 0;
+        return {
+          q0: (v >> 0) & 1,
+          q1: (v >> 1) & 1,
+          q2: (v >> 2) & 1,
+          q3: (v >> 3) & 1
+        };
+      }
+    },
+
+    // =========================================================
+    // 5. 配線・制御・タイミング (4種)
+    // =========================================================
+    {
+      type: 'mux2',
+      name: 'マルチプレクサ (2:1)',
+      short: 'MUX',
+      category: 'routing',
+      color: '#546e7a',
+      width: 120,
+      height: 92,
+      inputs: [
+        { id: 'a', label: 'A(0)' },
+        { id: 'b', label: 'B(1)' },
+        { id: 'sel', label: 'SEL' }
+      ],
+      outputs: [{ id: 'out', label: 'Y' }],
+      description: 'SELが0ならA、1ならBの信号を出力する切替スイッチ。',
+      evaluate: (inp) => ({ out: inp.sel ? (inp.b ? 1 : 0) : (inp.a ? 1 : 0) })
+    },
+    {
+      type: 'demux2',
+      name: 'デマルチプレクサ',
+      short: 'DMUX',
+      category: 'routing',
+      color: '#455a64',
+      width: 122,
+      height: 78,
+      inputs: [{ id: 'in', label: 'IN' }, { id: 'sel', label: 'SEL' }],
+      outputs: [{ id: 'y0', label: 'Y0' }, { id: 'y1', label: 'Y1' }],
+      description: 'SELが0ならY0、1ならY1へ入力信号を振り分ける。',
+      evaluate: (inp) => {
+        const v = inp.in ? 1 : 0;
+        return inp.sel ? { y0: 0, y1: v } : { y0: v, y1: 0 };
+      }
+    },
+    {
+      type: 'delay',
+      name: '遅延 (ディレイ)',
+      short: 'DLY',
+      category: 'routing',
+      color: '#607d8b',
+      width: 112,
+      height: 58,
+      inputs: [{ id: 'in', label: 'IN' }],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: '入力信号を数ティック遅らせて出力する。',
+      initState: () => ({ queue: [0, 0, 0, 0, 0, 0] }),
+      evaluate: (inp, st) => {
+        st.queue.push(inp.in ? 1 : 0);
+        const out = st.queue.shift() || 0;
+        return { out: out };
+      }
+    },
+    {
+      type: 'edge_det',
+      name: '立ち上がり検出',
+      short: 'EDGE',
+      category: 'routing',
+      color: '#37474f',
+      width: 118,
+      height: 58,
+      inputs: [{ id: 'in', label: 'IN' }],
+      outputs: [{ id: 'out', label: 'PLS' }],
+      description: '入力が0から1に変わった瞬間だけ短い1パルスを出力。',
+      initState: () => ({ prev: 0 }),
+      evaluate: (inp, st) => {
+        const cur = inp.in ? 1 : 0;
+        const pulse = (cur === 1 && st.prev === 0) ? 1 : 0;
+        st.prev = cur;
+        return { out: pulse };
+      }
+    },
+    {
+      type: 'blocker',
+      name: '遮断',
+      short: 'CUT',
+      category: 'routing',
+      color: '#c62828',
+      width: 114,
+      height: 74,
+      interactive: true,
+      inputs: [
+        { id: 'in', label: 'IN' },
+        { id: 'ctrl', label: '遮断' }
+      ],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: '電気を遮断するブロック。本体クリックまたは「遮断」入力ONで電気を完全に止める。',
+      initState: () => ({ blocked: true }),
+      onClick: (st) => { st.blocked = !st.blocked; },
+      evaluate: (inp, st) => {
+        const isCut = st.blocked || !!inp.ctrl;
+        st.activeCut = isCut;
+        return { out: isCut ? 0 : (inp.in || 0) };
+      }
+    },
+    {
+      type: 'splitter',
+      name: '4分岐スプリッタ',
+      short: 'SPLIT',
+      category: 'routing',
+      color: '#455a64',
+      width: 118,
+      height: 110,
+      inputs: [{ id: 'in', label: 'IN' }],
+      outputs: [
+        { id: 'o1', label: '1' },
+        { id: 'o2', label: '2' },
+        { id: 'o3', label: '3' },
+        { id: 'o4', label: '4' }
+      ],
+      description: '便利ブロック：1本の信号（電気・数値・画面データ）を4本へ綺麗に分配する。',
+      evaluate: (inp) => {
+        const v = inp.in || 0;
+        return { o1: v, o2: v, o3: v, o4: v };
+      }
+    },
+
+    // =========================================================
+    // 6. 出力・表示・変換 (6種)
+    // =========================================================
+    {
+      type: 'led',
+      name: 'LEDランプ',
+      short: 'LED',
+      category: 'output',
+      color: '#2e7d32',
+      width: 96,
+      height: 58,
+      inputs: [{ id: 'in', label: 'IN' }],
+      outputs: [],
+      description: '入力が1のとき明るく光るLEDランプ。',
+      initState: () => ({ on: false }),
+      evaluate: (inp, st) => {
+        st.on = !!inp.in;
+        return {};
+      }
+    },
+    {
+      type: 'rgb_led',
+      name: 'RGBランプ',
+      short: 'RGB',
+      category: 'output',
+      color: '#388e3c',
+      width: 108,
+      height: 92,
+      inputs: [
+        { id: 'r', label: 'R' },
+        { id: 'g', label: 'G' },
+        { id: 'b', label: 'B' }
+      ],
+      outputs: [],
+      description: 'R・G・Bの3入力の組み合わせで7色に光るランプ。',
+      initState: () => ({ r: 0, g: 0, b: 0 }),
+      evaluate: (inp, st) => {
+        st.r = inp.r ? 1 : 0;
+        st.g = inp.g ? 1 : 0;
+        st.b = inp.b ? 1 : 0;
+        return {};
+      }
+    },
+    {
+      type: 'seg7',
+      name: '7セグ数値表示',
+      short: '7SEG',
+      category: 'output',
+      color: '#1b5e20',
+      width: 126,
+      height: 116,
+      inputs: [
+        { id: 'b0', label: 'B0(1)' },
+        { id: 'b1', label: 'B1(2)' },
+        { id: 'b2', label: 'B2(4)' },
+        { id: 'b3', label: 'B3(8)' }
+      ],
+      outputs: [],
+      description: '4bitの2進数入力を0〜9・A〜Fの16進数で表示する。',
+      initState: () => ({ value: 0 }),
+      evaluate: (inp, st) => {
+        st.value =
+          (inp.b0 ? 1 : 0) |
+          ((inp.b1 ? 1 : 0) << 1) |
+          ((inp.b2 ? 1 : 0) << 2) |
+          ((inp.b3 ? 1 : 0) << 3);
+        return {};
+      }
+    },
+    {
+      type: 'bin_to_char',
+      name: '2進数文字変換',
+      short: 'ASCII',
+      category: 'output',
+      color: '#2e7d32',
+      width: 152,
+      height: 170,
+      inputs: [
+        { id: 'b0', label: 'B0(1)' },
+        { id: 'b1', label: 'B1(2)' },
+        { id: 'b2', label: 'B2(4)' },
+        { id: 'b3', label: 'B3(8)' },
+        { id: 'b4', label: 'B4(16)' },
+        { id: 'b5', label: 'B5(32)' },
+        { id: 'b6', label: 'B6(64)' }
+      ],
+      outputs: [
+        { id: 'valid', label: '有効' }
+      ],
+      description: '7bitの2進数(ASCIIコード)を文字に変換して表示する。例: 65(B6+B0)=「A」。',
+      initState: () => ({ code: 0, char: '·' }),
+      evaluate: (inp, st) => {
+        const code =
+          (inp.b0 ? 1 : 0) |
+          ((inp.b1 ? 1 : 0) << 1) |
+          ((inp.b2 ? 1 : 0) << 2) |
+          ((inp.b3 ? 1 : 0) << 3) |
+          ((inp.b4 ? 1 : 0) << 4) |
+          ((inp.b5 ? 1 : 0) << 5) |
+          ((inp.b6 ? 1 : 0) << 6);
+        st.code = code;
+        const printable = code >= 32 && code <= 126;
+        st.char = printable ? String.fromCharCode(code) : '·';
+        return { valid: printable ? 1 : 0 };
+      }
+    },
+    {
+      type: 'text_screen',
+      name: 'テキスト画面',
+      short: 'DISP',
+      category: 'output',
+      color: '#33691e',
+      width: 210,
+      height: 236,
+      inputs: [
+        { id: 'num', label: '値/文' },
+        { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' },
+        { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' },
+        { id: 'b4', label: 'B4' }, { id: 'b5', label: 'B5' },
+        { id: 'b6', label: 'B6' },
+        { id: 'clk', label: '書込' },
+        { id: 'clr', label: '消去' }
+      ],
+      outputs: [],
+      description: '最大50文字まで表示可能。7bit文字コード＋書込、または「値/文」ピンへ数値・計算・文字・オンライン受信を接続して表示。',
+      initState: () => ({ text: '', prevClk: 0, liveNum: null, liveText: null }),
+      evaluate: (inp, st) => {
+        if (inp.clr) {
+          st.text = '';
+        }
+        const hasNum = inp.num && typeof inp.num === 'object' && inp.num.__kind === 'num';
+        const hasText = inp.num && typeof inp.num === 'object' && inp.num.__kind === 'text';
+        st.liveNum = hasNum ? inp.num.value : null;
+        st.liveText = hasText ? String(inp.num.text || '').slice(0, 50) : null;
+
+        const clk = inp.clk ? 1 : 0;
+        if (clk && !st.prevClk) {
+          if (hasText) {
+            st.text = (st.text + st.liveText).slice(-50);
+          } else if (hasNum) {
+            st.text = (st.text + String(inp.num.value) + ' ').slice(-50);
+          } else {
+            const code =
+              (inp.b0 ? 1 : 0) |
+              ((inp.b1 ? 1 : 0) << 1) |
+              ((inp.b2 ? 1 : 0) << 2) |
+              ((inp.b3 ? 1 : 0) << 3) |
+              ((inp.b4 ? 1 : 0) << 4) |
+              ((inp.b5 ? 1 : 0) << 5) |
+              ((inp.b6 ? 1 : 0) << 6);
+            if (code >= 32 && code <= 126) {
+              st.text = (st.text + String.fromCharCode(code)).slice(-50);
+            }
+          }
+        }
+        st.prevClk = clk;
+        return {};
+      }
+    },
+    {
+      type: 'text_file',
+      name: 'テキストファイル',
+      short: 'FILE',
+      category: 'output',
+      color: '#2e7d32',
+      width: 240,
+      height: 210,
+      inputs: [],
+      outputs: [],
+      description: 'テキストファイル(.txt等)を読み込み、最大500文字までの文章を表示するブロック。',
+      initState: () => ({ fileName: '未選択', content: '' }),
+      evaluate: () => ({})
+    },
+    {
+      type: 'comment_box',
+      name: 'コメント',
+      short: 'MEMO',
+      category: 'output',
+      color: '#ca8a04',
+      width: 196,
+      height: 92,
+      inputs: [],
+      outputs: [],
+      description: '何にも接続できないメモ専用ブロック。最大50文字までのコメントを書き込める。',
+      initState: () => ({ comment: 'ここにコメント(最大50文字)' }),
+      evaluate: () => ({})
+    },
+    {
+      type: 'buzzer',
+      name: 'ブザー',
+      short: 'BEEP',
+      category: 'output',
+      color: '#558b2f',
+      width: 102,
+      height: 60,
+      inputs: [{ id: 'in', label: 'IN' }],
+      outputs: [],
+      description: '入力が1になると電子音を鳴らすスピーカー。',
+      initState: () => ({ on: false, prevOn: false }),
+      evaluate: (inp, st, ctx) => {
+        st.on = !!inp.in;
+        if (st.on && !st.prevOn && ctx && typeof ctx.playBeep === 'function') {
+          ctx.playBeep();
+        }
+        st.prevOn = st.on;
+        return {};
+      }
+    },
+
+    // =========================================================
+    // 7. 画面ブロックシリーズ (9種)
+    // =========================================================
+    {
+      type: 'scr_prep',
+      name: '画面準備',
+      short: 'PREP',
+      category: 'screen',
+      color: '#d84315',
+      width: 118,
+      height: 62,
+      inputs: [{ id: 'pwr', label: '電源' }],
+      outputs: [{ id: 'out', label: '準備' }],
+      description: '電源に接続し画面を準備する。画面背景ブロックまたは画像ブロックへ接続。',
+      initState: () => ({ ready: false }),
+      evaluate: (inp, st) => {
+        st.ready = !!inp.pwr;
+        if (!st.ready) return { out: 0 };
+        return { out: { __kind: 'screen', ready: true, bgColor: '#111827', res: null, layers: [] } };
+      }
+    },
+    {
+      type: 'scr_bg',
+      name: '画面背景',
+      short: 'BG',
+      category: 'screen',
+      color: '#e64a19',
+      width: 128,
+      height: 76,
+      interactive: true,
+      inputs: [
+        { id: 'in', label: '準備' },
+        { id: 'col', label: '色' }
+      ],
+      outputs: [{ id: 'out', label: '背景' }],
+      description: '画面準備ブロックに接続し背景の色を設定。色ブロックを「色」ピンへ接続しても指定可能。',
+      initState: () => ({ bgColor: '#1e293b', effColor: '#1e293b' }),
+      onClick: (st) => {
+        const presets = ['#1e293b', '#0f172a', '#1e3a8a', '#14532d', '#4c1d95', '#7f1d1d', '#ffffff'];
+        const idx = presets.indexOf(st.bgColor);
+        st.bgColor = presets[(idx + 1) % presets.length];
+      },
+      evaluate: (inp, st) => {
+        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const activeColor = extCol || st.bgColor;
+        st.effColor = activeColor;
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: activeColor,
+            res: inp.in.res,
+            layers: inp.in.layers.slice()
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_res',
+      name: '画面画素数',
+      short: 'RES',
+      category: 'screen',
+      color: '#f4511e',
+      width: 130,
+      height: 68,
+      interactive: true,
+      inputs: [{ id: 'in', label: '背景' }],
+      outputs: [{ id: 'out', label: '画素' }],
+      description: '画面背景ブロックに接続し画素数(3x3〜25x25)を選択。画面文字表示とは接続できない。',
+      initState: () => ({ res: 9 }),
+      onClick: (st) => {
+        st.res = st.res >= 25 ? 3 : st.res + 2;
+      },
+      evaluate: (inp, st) => {
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const res = Math.max(3, Math.min(25, Number(st.res) || 9));
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: inp.in.bgColor,
+            res: res,
+            layers: inp.in.layers.slice()
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_text',
+      name: '画面文字表示',
+      short: 'TXT',
+      category: 'screen',
+      color: '#fb8c00',
+      width: 140,
+      height: 82,
+      inputs: [
+        { id: 'in', label: '背景' },
+        { id: 'col', label: '色' }
+      ],
+      outputs: [{ id: 'out', label: '文字' }],
+      description: '画面背景ブロックに接続し、表示する文字・大きさ(1〜10)・色を指定（色ブロック接続可）。画面画素数とは接続不可。',
+      initState: () => ({ text: 'HELLO', size: 5, color: '#ffffff', effColor: '#ffffff' }),
+      evaluate: (inp, st) => {
+        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const activeColor = extCol || st.color || '#ffffff';
+        st.effColor = activeColor;
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const layers = inp.in.layers.slice();
+        layers.push({
+          kind: 'text',
+          text: st.text || '',
+          size: Math.max(1, Math.min(10, Number(st.size) || 5)),
+          color: activeColor
+        });
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: inp.in.bgColor,
+            res: null,
+            layers: layers
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_ctrl',
+      name: '画面操作',
+      short: 'CTRL',
+      category: 'screen',
+      color: '#ff7043',
+      width: 136,
+      height: 144,
+      inputs: [
+        { id: 'in', label: '画素' },
+        { id: 'col', label: '色' },
+        { id: 'up', label: '上' },
+        { id: 'down', label: '下' },
+        { id: 'left', label: '左' },
+        { id: 'right', label: '右' }
+      ],
+      outputs: [{ id: 'out', label: '操作' }],
+      description: '画面画素数ブロックに接続し色と大きさを指定（色ブロック接続可）。上下左右ピンでドットを操作できる。',
+      initState: () => ({ color: '#38bdf8', effColor: '#38bdf8', size: 1, x: 4, y: 4, stepTick: 0 }),
+      evaluate: (inp, st, ctx) => {
+        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const activeColor = extCol || st.color || '#38bdf8';
+        st.effColor = activeColor;
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const res = inp.in.res || 9;
+        const size = Math.max(1, Math.min(res, Number(st.size) || 1));
+        if (ctx.tick - st.stepTick >= 3) {
+          let moved = false;
+          if (inp.up) { st.y -= 1; moved = true; }
+          if (inp.down) { st.y += 1; moved = true; }
+          if (inp.left) { st.x -= 1; moved = true; }
+          if (inp.right) { st.x += 1; moved = true; }
+          if (moved) st.stepTick = ctx.tick;
+        }
+        st.x = Math.max(0, Math.min(res - size, st.x));
+        st.y = Math.max(0, Math.min(res - size, st.y));
+        const layers = inp.in.layers.slice();
+        layers.push({ kind: 'pixel', x: st.x, y: st.y, size: size, color: activeColor });
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: inp.in.bgColor,
+            res: res,
+            layers: layers
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_move',
+      name: '画面移動',
+      short: 'MOVE',
+      category: 'screen',
+      color: '#ff5722',
+      width: 136,
+      height: 98,
+      inputs: [
+        { id: 'in', label: '画素' },
+        { id: 'col', label: '色' },
+        { id: 'clk', label: 'CLK' }
+      ],
+      outputs: [{ id: 'out', label: '移動' }],
+      description: '画面画素数ブロックに接続し色・大きさ・移動パターンを指定（色ブロック接続可）。',
+      initState: () => ({ color: '#facc15', effColor: '#facc15', size: 1, pattern: 'horizontal', x: 0, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 }),
+      evaluate: (inp, st, ctx) => {
+        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const activeColor = extCol || st.color || '#facc15';
+        st.effColor = activeColor;
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const res = inp.in.res || 9;
+        const size = Math.max(1, Math.min(res, Number(st.size) || 1));
+        const maxPos = Math.max(0, res - size);
+        const clk = inp.clk ? 1 : 0;
+        const trigger = (clk && !st.prevClk) || (!inp.clk && ctx.tick - st.lastTick >= 5);
+        st.prevClk = clk;
+
+        if (trigger) {
+          st.lastTick = ctx.tick;
+          if (st.pattern === 'horizontal') {
+            st.x += st.dx;
+            if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
+            if (st.x <= 0) { st.x = 0; st.dx = 1; }
+            st.y = Math.min(maxPos, Math.floor(res / 2));
+          } else if (st.pattern === 'vertical') {
+            st.y += st.dy;
+            if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
+            if (st.y <= 0) { st.y = 0; st.dy = 1; }
+            st.x = Math.min(maxPos, Math.floor(res / 2));
+          } else if (st.pattern === 'bounce') {
+            st.x += st.dx;
+            st.y += st.dy;
+            if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
+            if (st.x <= 0) { st.x = 0; st.dx = 1; }
+            if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
+            if (st.y <= 0) { st.y = 0; st.dy = 1; }
+          } else {
+            const t = Math.floor(ctx.tick / 5);
+            const r = maxPos / 2;
+            st.x = Math.round(r + Math.cos(t * 0.5) * r);
+            st.y = Math.round(r + Math.sin(t * 0.5) * r);
+          }
+        }
+        st.x = Math.max(0, Math.min(maxPos, st.x));
+        st.y = Math.max(0, Math.min(maxPos, st.y));
+
+        const layers = inp.in.layers.slice();
+        layers.push({ kind: 'pixel', x: st.x, y: st.y, size: size, color: activeColor });
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: inp.in.bgColor,
+            res: res,
+            layers: layers
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_image',
+      name: '画像ブロック',
+      short: 'IMG',
+      category: 'screen',
+      color: '#bf360c',
+      width: 132,
+      height: 76,
+      inputs: [{ id: 'in', label: '準備' }],
+      outputs: [{ id: 'out', label: '画像' }],
+      description: '画面準備ブロックに接続し画像を読み込む（左下パネルから画像ファイルを選択）。',
+      initState: () => ({ imageDataUrl: '', imageName: '未選択' }),
+      evaluate: (inp, st) => {
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const layers = inp.in.layers.slice();
+        if (st.imageDataUrl) {
+          layers.push({ kind: 'image', dataUrl: st.imageDataUrl });
+        }
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: inp.in.bgColor,
+            res: inp.in.res,
+            layers: layers
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_compose',
+      name: '画面完成',
+      short: 'COMP',
+      category: 'screen',
+      color: '#d84315',
+      width: 136,
+      height: 112,
+      inputs: [
+        { id: 'in1', label: '入力1' },
+        { id: 'in2', label: '入力2' },
+        { id: 'in3', label: '入力3' },
+        { id: 'in4', label: '入力4' }
+      ],
+      outputs: [{ id: 'out', label: '完成' }],
+      description: '画面文字表示・画面操作・画面移動・画像ブロックを接続し、画面の動きを1つにまとめる。',
+      evaluate: (inp) => {
+        const list = [inp.in1, inp.in2, inp.in3, inp.in4].filter(
+          (v) => v && typeof v === 'object' && v.__kind === 'screen' && v.ready
+        );
+        if (list.length === 0) return { out: 0 };
+        let bgColor = '#111827';
+        let res = null;
+        const layers = [];
+        list.forEach((s) => {
+          if (s.bgColor) bgColor = s.bgColor;
+          if (s.res) res = s.res;
+          if (Array.isArray(s.layers)) {
+            s.layers.forEach((l) => layers.push(l));
+          }
+        });
+        return {
+          out: {
+            __kind: 'screen',
+            ready: true,
+            bgColor: bgColor,
+            res: res,
+            layers: layers
+          }
+        };
+      }
+    },
+    {
+      type: 'scr_display',
+      name: '画面',
+      short: 'SCR',
+      category: 'screen',
+      color: '#e65100',
+      width: 224,
+      height: 224,
+      inputs: [{ id: 'in', label: '完成' }],
+      outputs: [],
+      description: '画面完成ブロックに接続して映像・文字・操作ドット・画像を表示するモニター。',
+      initState: () => ({ screenData: null }),
+      evaluate: (inp, st) => {
+        st.screenData =
+          inp.in && typeof inp.in === 'object' && inp.in.__kind === 'screen' && inp.in.ready
+            ? inp.in
+            : null;
+        return {};
+      }
+    },
+
+    // =========================================================
+    // 8. オンラインブロックシリーズ (5種)
+    // =========================================================
+    {
+      type: 'net_connect',
+      name: 'オンライン接続',
+      short: 'NET',
+      category: 'online',
+      color: '#0284c7',
+      width: 138,
+      height: 76,
+      inputs: [{ id: 'pwr', label: '電源' }],
+      outputs: [{ id: 'conn', label: '接続' }],
+      description: '電源に接続するとFirebaseへ接続し、指定ルームIDでオンライン送受信を開始する。',
+      initState: () => ({ roomId: 'room1', status: 'off' }),
+      evaluate: (inp, st) => {
+        if (!inp.pwr) {
+          st.status = 'off';
+          return { conn: 0 };
+        }
+        const svc = global.ComputerCreate.onlineService;
+        if (svc) svc.ensureConnected();
+        st.status = svc ? svc.status : 'local_only';
+        return {
+          conn: {
+            __kind: 'online',
+            roomId: st.roomId || 'room1',
+            status: st.status
+          }
+        };
+      }
+    },
+    {
+      type: 'net_send',
+      name: 'オンライン送信',
+      short: 'SEND',
+      category: 'online',
+      color: '#0369a1',
+      width: 138,
+      height: 82,
+      inputs: [
+        { id: 'conn', label: '接続' },
+        { id: 'in', label: '信号' }
+      ],
+      outputs: [{ id: 'ok', label: '状態' }],
+      description: 'オンライン接続に繋ぎ、電気(0/1)・数値・色・文字を同じルーム＆チャンネルへリアルタイム送信。削除するとルームも消去。',
+      initState: () => ({ channel: 'ch1', active: false, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          return { ok: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const svc = global.ComputerCreate.onlineService;
+        if (svc) {
+          svc.publishSignal(inp.conn.roomId, st.channel || 'ch1', inp.in || 0);
+        }
+        return { ok: 1 };
+      }
+    },
+    {
+      type: 'net_recv',
+      name: 'オンライン受信',
+      short: 'RECV',
+      category: 'online',
+      color: '#0ea5e9',
+      width: 138,
+      height: 82,
+      inputs: [{ id: 'conn', label: '接続' }],
+      outputs: [{ id: 'out', label: '信号' }],
+      description: 'オンライン接続に繋ぎ、同じルーム＆チャンネルから届いた電気・数値・色・文字を出力。削除するとルームも消去。',
+      initState: () => ({ channel: 'ch1', lastVal: 0, active: false, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          st.lastVal = 0;
+          return { out: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const svc = global.ComputerCreate.onlineService;
+        const val = svc ? svc.subscribeSignal(inp.conn.roomId, st.channel || 'ch1') : 0;
+        st.lastVal = val;
+        return { out: val };
+      }
+    },
+    {
+      type: 'net_chat_send',
+      name: 'オンライン文字送信',
+      short: 'TX-MSG',
+      category: 'online',
+      color: '#0284c7',
+      width: 152,
+      height: 86,
+      inputs: [
+        { id: 'conn', label: '接続' },
+        { id: 'send', label: '送信' }
+      ],
+      outputs: [{ id: 'ok', label: '完了' }],
+      description: '右下パネルでメッセージ(最大50文字)を設定し、「送信」ピンONでオンライン送信。',
+      initState: () => ({ channel: 'chat1', message: 'こんにちは！', prevSend: 0, sentFlash: 0, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        const isOnline = inp.conn && inp.conn.__kind === 'online';
+        if (isOnline) st.lastRoomId = inp.conn.roomId;
+        const trig = inp.send ? 1 : 0;
+        let pulsed = 0;
+        if (isOnline && trig && !st.prevSend) {
+          const svc = global.ComputerCreate.onlineService;
+          if (svc) svc.publishChat(inp.conn.roomId, st.channel || 'chat1', st.message || '');
+          st.sentFlash = 8;
+          pulsed = 1;
+        }
+        if (st.sentFlash > 0) st.sentFlash -= 1;
+        st.prevSend = trig;
+        return { ok: pulsed };
+      }
+    },
+    {
+      type: 'net_chat_recv',
+      name: 'オンライン文字受信',
+      short: 'RX-MSG',
+      category: 'online',
+      color: '#0369a1',
+      width: 210,
+      height: 120,
+      inputs: [{ id: 'conn', label: '接続' }],
+      outputs: [{ id: 'newMsg', label: '着信' }],
+      description: 'オンライン文字送信から届いたメッセージ(最大50文字)を表示。新着時に「着信」ピンが1パルス光る。',
+      initState: () => ({ channel: 'chat1', text: '', lastTs: 0, active: false, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          return { newMsg: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const svc = global.ComputerCreate.onlineService;
+        const data = svc ? svc.subscribeChat(inp.conn.roomId, st.channel || 'chat1') : { text: '', ts: 0 };
+        let isNew = 0;
+        if (data.ts && data.ts !== st.lastTs) {
+          st.lastTs = data.ts;
+          st.text = data.text || '';
+          isNew = 1;
+        }
+        return { newMsg: isNew };
+      }
+    },
+    {
+      type: 'net_block_send',
+      name: 'オンラインブロック送信',
+      short: 'TX-BLK',
+      category: 'online',
+      color: '#0284c7',
+      width: 158,
+      height: 86,
+      inputs: [
+        { id: 'conn', label: '接続' },
+        { id: 'blk', label: '対象' }
+      ],
+      outputs: [{ id: 'ok', label: '状態' }],
+      description: '任意のブロックの出力を「対象」に接続し、そのブロックの種類と現在の状態をオンライン送信する。',
+      initState: () => ({ channel: 'blk1', active: false, targetName: '未接続', lastRoomId: null }),
+      evaluate: (inp, st, ctx) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          return { ok: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'blk') : null;
+        if (!srcBlk) {
+          st.targetName = '未接続';
+          return { ok: 1 };
+        }
+        const def = global.ComputerCreate.BLOCK_MAP[srcBlk.type];
+        st.targetName = def ? def.name : srcBlk.type;
+
+        // 接続元ブロックの現在状態をわかりやすいサマリーに変換
+        let summary = '';
+        let active = false;
+        const s = srcBlk.state || {};
+        if (srcBlk.type === 'switch') { summary = s.on ? 'ON (1)' : 'OFF (0)'; active = !!s.on; }
+        else if (srcBlk.type === 'number_val') { summary = `値: ${s.value ?? 0}`; active = true; }
+        else if (srcBlk.type === 'text_val') { summary = s.powered ? (s.text || '') : 'OFF'; active = !!s.powered; }
+        else if (srcBlk.type === 'color_val') { summary = s.color || '#38bdf8'; active = true; }
+        else if (srcBlk.type === 'counter_dec' || srcBlk.type === 'counter_bin') { summary = `CNT: ${s.count ?? 0}`; active = (s.count || 0) > 0; }
+        else if (srcBlk.type === 'clock') { summary = s.out ? `CLK ON (${s.effSpeed || s.speed}x)` : `CLK OFF (${s.effSpeed || s.speed}x)`; active = !!s.out; }
+        else if (s.result !== undefined) { summary = `結果: ${s.result}`; active = true; }
+        else {
+          const val = inp.blk;
+          if (val && typeof val === 'object' && val.__kind === 'num') { summary = `値: ${val.value}`; active = true; }
+          else if (val && typeof val === 'object' && val.__kind === 'text') { summary = val.text; active = true; }
+          else if (val && typeof val === 'object' && val.__kind === 'color') { summary = val.color; active = true; }
+          else { summary = val ? 'ON (1)' : 'OFF (0)'; active = !!val; }
+        }
+
+        const svc = global.ComputerCreate.onlineService;
+        if (svc) {
+          svc.publishBlockSnapshot(inp.conn.roomId, st.channel || 'blk1', {
+            type: srcBlk.type,
+            name: st.targetName,
+            color: def ? def.color : '#0284c7',
+            summary: summary,
+            active: active
+          });
+        }
+        return { ok: 1 };
+      }
+    },
+    {
+      type: 'net_block_recv',
+      name: 'オンラインブロック受信',
+      short: 'RX-BLK',
+      category: 'online',
+      color: '#0ea5e9',
+      width: 196,
+      height: 122,
+      inputs: [{ id: 'conn', label: '接続' }],
+      outputs: [{ id: 'active', label: '状態' }],
+      description: '「オンラインブロック送信」から送られてきたブロックとそのリアルタイム状態をそのまま表示する。',
+      initState: () => ({ channel: 'blk1', snap: null, active: false, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          st.snap = null;
+          return { active: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const svc = global.ComputerCreate.onlineService;
+        const snap = svc ? svc.subscribeBlockSnapshot(inp.conn.roomId, st.channel || 'blk1') : null;
+        st.snap = snap;
+        return { active: snap && snap.active ? 1 : 0 };
+      }
+    },
+    {
+      type: 'net_temp_chat',
+      name: 'オンライン一時チャット',
+      short: 'T-CHAT',
+      category: 'online',
+      color: '#0284c7',
+      width: 244,
+      height: 214,
+      inputs: [
+        { id: 'conn', label: '接続' },
+        { id: 'send', label: '発言' },
+        { id: 'txt', label: '文字' }
+      ],
+      outputs: [{ id: 'newMsg', label: '新着' }],
+      description: '1回の発言は最大20文字まで。最新10回分だけ保存され、それ以前の履歴は自動削除される一時チャット。',
+      initState: () => ({ channel: 'tchat1', draft: '', messages: [], prevSend: 0, lastCountTs: 0, active: false, lastRoomId: null }),
+      evaluate: (inp, st) => {
+        if (!inp.conn || inp.conn.__kind !== 'online') {
+          st.active = false;
+          return { newMsg: 0 };
+        }
+        st.active = true;
+        st.lastRoomId = inp.conn.roomId;
+        const svc = global.ComputerCreate.onlineService;
+        const trig = inp.send ? 1 : 0;
+        if (trig && !st.prevSend && svc) {
+          const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
+          const msg = (extText !== null ? extText : st.draft || '').trim().slice(0, 20);
+          if (msg) {
+            svc.postTempChat(inp.conn.roomId, st.channel || 'tchat1', msg);
+          }
+        }
+        st.prevSend = trig;
+
+        const list = svc ? svc.subscribeTempChat(inp.conn.roomId, st.channel || 'tchat1') : [];
+        st.messages = list;
+        const latestTs = list.length > 0 ? list[list.length - 1].ts : 0;
+        let isNew = 0;
+        if (latestTs && latestTs !== st.lastCountTs) {
+          st.lastCountTs = latestTs;
+          isNew = 1;
+        }
+        return { newMsg: isNew };
+      }
+    }
+  ];
+
+  const BLOCK_MAP = {};
+  BLOCK_DEFS.forEach((def) => {
+    BLOCK_MAP[def.type] = def;
+  });
+
+  global.ComputerCreate.CATEGORIES = CATEGORIES;
+  global.ComputerCreate.BLOCK_DEFS = BLOCK_DEFS;
+  global.ComputerCreate.BLOCK_MAP = BLOCK_MAP;
+})(window);

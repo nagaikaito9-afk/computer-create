@@ -1,0 +1,530 @@
+/**
+ * コンピュータークリエイト - インタラクティブチュートリアル & サンプル回路集
+ */
+(function (global) {
+  'use strict';
+
+  global.ComputerCreate = global.ComputerCreate || {};
+
+  const TUTORIALS = [
+    // =========================================================
+    // Page 1〜5：操作方法の説明
+    // =========================================================
+    {
+      id: 1,
+      title: '【操作1/5】ブロックの出し方（ドラッグ＆ドロップ）',
+      summary: '左側にある「ブロック一覧」から好きなブロックを左クリックしたまま右側のボードへ引っ張って（ドラッグして）離すと、その場所にブロックを配置できます。検索ボックスでブロック名を探すこともできます！',
+      hint: '押しただけでは配置されません。左パレットからボード上まで引っ張って離してみましょう。読み終えたら「次へ ▶」を押してください。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 2,
+      title: '【操作2/5】電線のつなぎ方',
+      summary: 'ブロックの右側にある丸が「出力ピン」、左側にある丸が「入力ピン」です。出力ピンから入力ピン（または逆方向）へドラッグすると電線でつながります。電気が流れると電線が緑色に光ります！',
+      hint: '1つの出力ピンから複数のブロックへ分岐してつなぐこともできます。ピンにカーソルを合わせると白く光ります。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 3,
+      title: '【操作3/5】右クリックメニュー・画面移動・拡大縮小',
+      summary: 'ブロックの上で右クリックするとメニューが開き「📋 複製」「🗑️ 削除」ができます。電線の右クリックやDeleteキーでも削除可能。何もない場所をドラッグすると画面移動、マウスホイールで拡大・縮小できます。',
+      hint: '迷子になったら上部の「🎯 視点」ボタンで中央に戻れます。ブロック本体をドラッグすれば自由に位置を動かせます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 4,
+      title: '【操作4/5】左下の「ブロック情報・設定」パネル',
+      summary: 'ボード上のブロックをクリックして選択すると、左下のパネルに専用の設定が表示されます。「数値」「色ブロック」「画面画素数」「画面文字表示」「コメント」「テキストファイル」「画像ブロック」などはここで細かく設定できます。',
+      hint: 'スイッチ・クロック・数値・色ブロックなどは、ブロック本体をクリックすることでも素早く値を切り替えられます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 5,
+      title: '【操作5/5】実行・速度変更・保存・サンプル回路',
+      summary: '上部ツールバーから「⏸️ 実行/一時停止」「⏭️ 1ステップ」「低速/標準/高速」を切り替えられます。「💾 保存」「📂 読込」で回路を保存でき、「📦 サンプル回路」から完成例をすぐ試すこともできます！',
+      hint: '操作説明はこれで完了です！「次へ ▶」を押して、実践レッスンに挑戦しましょう！',
+      check: () => false,
+      solution: null
+    },
+
+    // =========================================================
+    // Page 6〜20：実践レッスン
+    // =========================================================
+    {
+      id: 6,
+      title: '実践1：電源とLEDを電線でつなごう',
+      summary: '左のパレットから「電源」と「LEDランプ」を引っ張って配置し、出力ピン(1)から入力ピン(IN)へ電線でつないでLEDを点灯させましょう。',
+      hint: '①「電源」をドラッグ配置 → ②「LEDランプ」をドラッグ配置 → ③電源の右側丸ピンからLEDの左側丸ピンへドラッグ！',
+      check: (sim) => {
+        const hasPower = sim.blocks.some((b) => b.type === 'power');
+        const litLed = sim.blocks.some((b) => b.type === 'led' && b.state.on);
+        return hasPower && litLed && sim.wires.length >= 1;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 140, y: 180 },
+          { id: 'b_2', type: 'led', x: 360, y: 178 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 7,
+      title: '実践2：ANDゲートで条件判定を作ろう',
+      summary: '「スイッチ」2つ、「AND」1つ、「LEDランプ」1つをつなぎ、両方のスイッチをクリックしてONにしてLEDを点灯させましょう。',
+      hint: 'ANDは入力AとBが両方1(ON)のときだけ1を出力します。',
+      check: (sim) => {
+        const hasAnd = sim.blocks.some((b) => b.type === 'and' && b.outputValues.out === 1);
+        const litLed = sim.blocks.some((b) => b.type === 'led' && b.state.on);
+        return hasAnd && litLed;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'switch', x: 100, y: 120, state: { on: true } },
+          { id: 'b_2', type: 'switch', x: 100, y: 220, state: { on: true } },
+          { id: 'b_3', type: 'and', x: 290, y: 165 },
+          { id: 'b_4', type: 'led', x: 470, y: 170 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 8,
+      title: '実践3：NOTゲートで信号を反転しよう',
+      summary: '「スイッチ」(OFFのまま) →「NOT」→「LEDランプ」をつないで、入力が0のときにLEDが点灯する反転回路を作りましょう。',
+      hint: 'NOTは0を1に、1を0に変えます。スイッチをOFFにするとLEDが光ります。',
+      check: (sim) => {
+        const notOn = sim.blocks.some((b) => b.type === 'not' && b.outputValues.out === 1);
+        const litLed = sim.blocks.some((b) => b.type === 'led' && b.state.on);
+        return notOn && litLed;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'switch', x: 100, y: 170, state: { on: false } },
+          { id: 'b_2', type: 'not', x: 280, y: 170 },
+          { id: 'b_3', type: 'led', x: 450, y: 170 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 9,
+      title: '実践4：XORゲートをマスターしよう',
+      summary: '「XOR」は2つの入力が違うときだけ1になります。スイッチ2つとXOR、LEDをつなぎ、片方だけONにしてLEDを光らせましょう。',
+      hint: '片方ON・片方OFFならLEDが点灯し、両方ONにすると消えます。',
+      check: (sim) => {
+        const hasXorOn = sim.blocks.some((b) => b.type === 'xor' && b.outputValues.out === 1);
+        const litLed = sim.blocks.some((b) => b.type === 'led' && b.state.on);
+        return hasXorOn && litLed;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'switch', x: 100, y: 120, state: { on: true } },
+          { id: 'b_2', type: 'switch', x: 100, y: 220, state: { on: false } },
+          { id: 'b_3', type: 'xor', x: 290, y: 165 },
+          { id: 'b_4', type: 'led', x: 470, y: 170 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 10,
+      title: '実践5：遮断ブロックで電気を止めよう',
+      summary: '「電源」→「遮断」→「LEDランプ」をつなぎ、遮断ブロックで電気を止めてLEDを消灯させましょう（本体クリックで通電/遮断切替）。',
+      hint: '遮断ブロックが「⛔ 遮断中」の状態で電源とLEDがつながっていればクリアです。',
+      check: (sim) => {
+        const hasPower = sim.blocks.some((b) => b.type === 'power');
+        const cut = sim.blocks.some((b) => b.type === 'blocker' && b.state.activeCut);
+        const ledOff = sim.blocks.some((b) => b.type === 'led' && !b.state.on);
+        return hasPower && cut && ledOff && sim.wires.length >= 2;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 80, y: 175 },
+          { id: 'b_2', type: 'blocker', x: 260, y: 165, state: { blocked: true } },
+          { id: 'b_3', type: 'led', x: 450, y: 172 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'in' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 11,
+      title: '実践6：2進数カウントと7セグ数値表示',
+      summary: '「クロック」→「2進数カウント」→「7セグ数値表示」のB0〜B3をつないで、自動で0〜Fまでカウントアップさせましょう！',
+      hint: 'B0→B0、B1→B1、B2→B2、B3→B3 と4本つなぐと赤い7セグ数字が増え始めます。',
+      check: (sim) => {
+        const cnt = sim.blocks.find((b) => b.type === 'counter_bin' && b.state.count >= 2);
+        const seg = sim.blocks.find((b) => b.type === 'seg7' && b.state.value >= 2);
+        return !!(cnt && seg);
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'clock', x: 80, y: 160, state: { speed: 2, out: 0 } },
+          { id: 'b_2', type: 'counter_bin', x: 260, y: 150 },
+          { id: 'b_3', type: 'seg7', x: 480, y: 150 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'clk' },
+          { fromBlockId: 'b_2', fromPin: 'b0', toBlockId: 'b_3', toPin: 'b0' },
+          { fromBlockId: 'b_2', fromPin: 'b1', toBlockId: 'b_3', toPin: 'b1' },
+          { fromBlockId: 'b_2', fromPin: 'b2', toBlockId: 'b_3', toPin: 'b2' },
+          { fromBlockId: 'b_2', fromPin: 'b3', toBlockId: 'b_3', toPin: 'b3' }
+        ]
+      }
+    },
+    {
+      id: 12,
+      title: '実践7：2進数文字変換で「A」を表示しよう',
+      summary: '「2進数文字変換」の B6(64) と B0(1) に「電源」をつないで、64+1=65（ASCII文字「A」）を表示させましょう！',
+      hint: '電源から B0(1) と B6(64) へ2本の電線をつなぎます。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'bin_to_char' && b.state.char === 'A');
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 120, y: 190 },
+          { id: 'b_2', type: 'bin_to_char', x: 330, y: 130 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'b0' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'b6' }
+        ]
+      }
+    },
+    {
+      id: 13,
+      title: '実践8：数値ブロックと足し算(+)で計算しよう',
+      summary: '「数値」2つを「足し算 (+)」の「数A」「数B」につなぎ、「結果」を「テキスト画面（最大50文字）」の「数値」ピンへつないで計算結果を表示しましょう！',
+      hint: '数値ブロックを選択すると左下パネルで好きな数字を入力できます。',
+      check: (sim) => {
+        const add = sim.blocks.some((b) => b.type === 'math_add' && b.state.result > 0);
+        const disp = sim.blocks.some((b) => b.type === 'text_screen' && b.state.liveNum !== null && b.state.liveNum > 0);
+        return add && disp;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'number_val', x: 60, y: 100, state: { value: 7 } },
+          { id: 'b_2', type: 'number_val', x: 60, y: 200, state: { value: 5 } },
+          { id: 'b_3', type: 'math_add', x: 240, y: 90 },
+          { id: 'b_4', type: 'text_screen', x: 450, y: 80 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'val', toBlockId: 'b_3', toPin: 'numA' },
+          { fromBlockId: 'b_2', fromPin: 'val', toBlockId: 'b_3', toPin: 'numB' },
+          { fromBlockId: 'b_3', fromPin: 'numOut', toBlockId: 'b_4', toPin: 'num' }
+        ]
+      }
+    },
+    {
+      id: 14,
+      title: '実践9：計算ブロックでクロック速度を操ろう',
+      summary: '「数値」2つ →「掛け算 (×)」→「クロック(数値)」→「LEDランプ」をつないで、計算結果でクロックの点滅速度を変えてみましょう！',
+      hint: '掛け算(×)の「結果」ピンをクロックの「数値」ピンへつなぎます。',
+      check: (sim) => {
+        const mul = sim.blocks.some((b) => b.type === 'math_mul' && b.state.result >= 2);
+        const clk = sim.blocks.some((b) => b.type === 'clock' && b.state.effSpeed >= 2);
+        const hasWire = sim.wires.some((w) => {
+          const dst = sim.getBlock(w.toBlockId);
+          return dst && dst.type === 'clock' && w.toPin === 'spd';
+        });
+        return mul && clk && hasWire;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'number_val', x: 40, y: 100, state: { value: 2 } },
+          { id: 'b_2', type: 'number_val', x: 40, y: 200, state: { value: 3 } },
+          { id: 'b_3', type: 'math_mul', x: 210, y: 90 },
+          { id: 'b_4', type: 'clock', x: 420, y: 140 },
+          { id: 'b_5', type: 'led', x: 600, y: 144 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'val', toBlockId: 'b_3', toPin: 'numA' },
+          { fromBlockId: 'b_2', fromPin: 'val', toBlockId: 'b_3', toPin: 'numB' },
+          { fromBlockId: 'b_3', fromPin: 'numOut', toBlockId: 'b_4', toPin: 'spd' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 15,
+      title: '実践10：色ブロックで画面の色を指定しよう',
+      summary: '「色ブロック」を「画面背景」の「色」ピンにつないで背景色を設定しましょう！色ブロックは画面操作・画面移動・画面文字表示の「色」ピンにも使えます。',
+      hint: '色ブロックを選んで左下のカラーピッカーで好きな色に変え、画面背景の「色」ピンへつなぎます。',
+      check: (sim) => {
+        return sim.wires.some((w) => {
+          const src = sim.getBlock(w.fromBlockId);
+          const dst = sim.getBlock(w.toBlockId);
+          return src && dst && src.type === 'color_val' && w.toPin === 'col';
+        });
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 40, y: 120 },
+          { id: 'b_2', type: 'scr_prep', x: 180, y: 116 },
+          { id: 'b_3', type: 'color_val', x: 180, y: 210, state: { color: '#ec4899' } },
+          { id: 'b_4', type: 'scr_bg', x: 350, y: 140 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_4', toPin: 'col' }
+        ]
+      }
+    },
+    {
+      id: 16,
+      title: '実践11：画面に文字を表示しよう',
+      summary: '「電源」→「画面準備」→「画面背景」→「画面文字表示」→「画面完成」→「画面」をつないで文字を表示しましょう！',
+      hint: '画面文字表示は画面背景に接続します（画面画素数とは接続できません）。左下パネルで文字や大きさ(1〜10)を変更できます。',
+      check: (sim) => {
+        return sim.blocks.some(
+          (b) =>
+            b.type === 'scr_display' &&
+            b.state.screenData &&
+            b.state.screenData.layers.some((l) => l.kind === 'text' && l.text)
+        );
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 30, y: 160 },
+          { id: 'b_2', type: 'scr_prep', x: 160, y: 156 },
+          { id: 'b_3', type: 'scr_bg', x: 310, y: 154, state: { bgColor: '#1e3a8a' } },
+          { id: 'b_4', type: 'scr_text', x: 470, y: 150, state: { text: 'HELLO!', size: 6, color: '#fde047' } },
+          { id: 'b_5', type: 'scr_compose', x: 640, y: 130 },
+          { id: 'b_6', type: 'scr_display', x: 810, y: 80 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in1' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 17,
+      title: '実践12：画面画素数と画面移動でアニメーション',
+      summary: '「画面背景」→「画面画素数」(3x3〜25x25)→「画面移動」→「画面完成」→「画面」をつないでドットを動かしましょう！',
+      hint: '画面移動を選択すると左下パネルで色・大きさ・移動パターン（左右/上下/跳ね返り/周回）を変更できます。',
+      check: (sim) => {
+        return sim.blocks.some(
+          (b) =>
+            b.type === 'scr_display' &&
+            b.state.screenData &&
+            b.state.screenData.res >= 3 &&
+            b.state.screenData.layers.some((l) => l.kind === 'pixel')
+        );
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 20, y: 160 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 156 },
+          { id: 'b_3', type: 'scr_bg', x: 280, y: 154, state: { bgColor: '#0f172a' } },
+          { id: 'b_4', type: 'scr_res', x: 430, y: 154, state: { res: 11 } },
+          { id: 'b_5', type: 'scr_move', x: 590, y: 146, state: { color: '#facc15', size: 2, pattern: 'bounce', x: 1, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
+          { id: 'b_6', type: 'scr_compose', x: 750, y: 130 },
+          { id: 'b_7', type: 'scr_display', x: 910, y: 80 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'in1' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 18,
+      title: '実践13：画面操作でドットを操作しよう',
+      summary: '「画面画素数」→「画面操作」→「画面完成」→「画面」をつなぎ、上下左右ピンにプッシュボタンをつないでドットを動かしましょう！',
+      hint: '「画面操作」と「画面移動」の両方を「画面完成」の入力1・入力2につなぐとミニゲームも作れます！',
+      check: (sim) => {
+        const hasCtrl = sim.blocks.some((b) => b.type === 'scr_ctrl');
+        const hasDisp = sim.blocks.some(
+          (b) =>
+            b.type === 'scr_display' &&
+            b.state.screenData &&
+            b.state.screenData.layers.some((l) => l.kind === 'pixel')
+        );
+        return hasCtrl && hasDisp;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 20, y: 100 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 96 },
+          { id: 'b_3', type: 'scr_bg', x: 280, y: 94, state: { bgColor: '#14532d' } },
+          { id: 'b_4', type: 'scr_res', x: 430, y: 94, state: { res: 9 } },
+          { id: 'b_5', type: 'button', x: 430, y: 190 },
+          { id: 'b_6', type: 'button', x: 430, y: 260 },
+          { id: 'b_7', type: 'scr_ctrl', x: 600, y: 120, state: { color: '#38bdf8', size: 1, x: 4, y: 4, stepTick: 0 } },
+          { id: 'b_8', type: 'scr_compose', x: 760, y: 120 },
+          { id: 'b_9', type: 'scr_display', x: 920, y: 70 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_7', toPin: 'left' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'right' },
+          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_8', toPin: 'in1' },
+          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_9', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 19,
+      title: '実践14：コメントブロックで回路にメモを残そう',
+      summary: '「コメント」ブロックをボードに配置してみましょう！何にも接続できないメモ専用ブロックで、最大50文字まで書き込めます。長文は「テキストファイル」ブロック(最大500文字)が便利です。',
+      hint: '「コメント」ブロックをパレットからボードへドラッグして配置し、左下パネルでメモを書いてみましょう。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'comment_box');
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'comment_box', x: 200, y: 150, state: { comment: 'ここに回路のメモを書けます！' } }
+        ],
+        wires: []
+      }
+    },
+    {
+      id: 20,
+      title: '実践15：自分だけのコンピューターを作ろう！',
+      summary: '全20ページ完走おめでとうございます！全57種類のブロック（論理ゲート・四則演算・数値・色・画面シリーズ・画像・テキストファイル・コメント・乱数生成・4分岐スプリッタ）を組み合わせて自由に制作しましょう！',
+      hint: '右上の「📦 サンプル回路」や右クリックメニューの「📋 複製」も活用してオリジナルマシンを設計してみてください。',
+      check: () => false,
+      solution: null
+    }
+  ];
+
+  const SAMPLES = [
+    {
+      id: 'half_adder_gates',
+      name: '🧮 XOR＋ANDで作る半加算器',
+      description: 'XORとANDを組み合わせて1bitの足し算（和と繰り上がり）を実現する基本計算回路。',
+      data: {
+        blocks: [
+          { id: 'b_1', type: 'switch', x: 80, y: 120, state: { on: true } },
+          { id: 'b_2', type: 'switch', x: 80, y: 240, state: { on: true } },
+          { id: 'b_3', type: 'xor', x: 280, y: 115 },
+          { id: 'b_4', type: 'and', x: 280, y: 235 },
+          { id: 'b_5', type: 'led', x: 470, y: 120 },
+          { id: 'b_6', type: 'led', x: 470, y: 240 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 'binary_counter_system',
+      name: '⏱️ 2進数カウント＋10進カウント＋7セグ',
+      description: 'クロックで2進数カウントと10進カウントを同時に動かし、7セグとLEDへリアルタイム表示。',
+      data: {
+        blocks: [
+          { id: 'b_1', type: 'clock', x: 60, y: 170, state: { speed: 2, out: 0 } },
+          { id: 'b_2', type: 'button', x: 60, y: 270 },
+          { id: 'b_3', type: 'counter_bin', x: 250, y: 120 },
+          { id: 'b_4', type: 'counter_dec', x: 250, y: 275 },
+          { id: 'b_5', type: 'seg7', x: 470, y: 120 },
+          { id: 'b_6', type: 'led', x: 470, y: 285 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'clk' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'rst' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'clk' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'rst' },
+          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_5', toPin: 'b0' },
+          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_5', toPin: 'b1' },
+          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_5', toPin: 'b2' },
+          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_5', toPin: 'b3' },
+          { fromBlockId: 'b_4', fromPin: 'carry', toBlockId: 'b_6', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 'ascii_text_computer',
+      name: '🖥️ 自動アルファベット表示コンピューター',
+      description: '電源(64)＋2進数カウント(0〜15)を「2進数文字変換」と「テキスト画面」につなぎ、文字を自動生成して画面に打ち出す！',
+      data: {
+        blocks: [
+          { id: 'b_1', type: 'clock', x: 50, y: 130, state: { speed: 2, out: 0 } },
+          { id: 'b_2', type: 'power', x: 50, y: 260 },
+          { id: 'b_3', type: 'counter_bin', x: 220, y: 120 },
+          { id: 'b_4', type: 'bin_to_char', x: 430, y: 80 },
+          { id: 'b_5', type: 'text_screen', x: 650, y: 120 },
+          { id: 'b_6', type: 'button', x: 440, y: 290 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'clk' },
+          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_4', toPin: 'b0' },
+          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_4', toPin: 'b1' },
+          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_4', toPin: 'b2' },
+          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_4', toPin: 'b3' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b6' },
+          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_5', toPin: 'b0' },
+          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_5', toPin: 'b1' },
+          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_5', toPin: 'b2' },
+          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_5', toPin: 'b3' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_5', toPin: 'b6' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_5', toPin: 'clk' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_5', toPin: 'clr' }
+        ]
+      }
+    },
+    {
+      id: 'nor_memory',
+      name: '🧠 NORゲートで作る1bitメモリ回路',
+      description: 'NORゲート2つをたすき掛けに接続して、ボタンを離しても状態を記憶し続けるフリップフロップ。',
+      data: {
+        blocks: [
+          { id: 'b_1', type: 'button', x: 80, y: 120 },
+          { id: 'b_2', type: 'button', x: 80, y: 240 },
+          { id: 'b_3', type: 'nor', x: 280, y: 120 },
+          { id: 'b_4', type: 'nor', x: 280, y: 240 },
+          { id: 'b_5', type: 'led', x: 470, y: 124 },
+          { id: 'b_6', type: 'led', x: 470, y: 244 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+        ]
+      }
+    }
+  ];
+
+  global.ComputerCreate.TUTORIALS = TUTORIALS;
+  global.ComputerCreate.SAMPLES = SAMPLES;
+})(window);
