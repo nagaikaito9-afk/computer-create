@@ -1609,43 +1609,48 @@
         ctx.font = 'bold 10px sans-serif';
         ctx.fillText(`対象:${(b.state.targetName || '未接続').slice(0, 8)}`, cx + 4, cy + 10);
       } else if (b.type === 'net_block_recv') {
-        const mx = b.x + 36;
-        const my = b.y + 30;
-        const mw = def.width - 72;
-        const mh = def.height - 40;
+        const mx = b.x + 38;
+        const my = b.y + 28;
+        const mw = def.width - 76;
+        const mh = def.height - 36;
         ctx.fillStyle = '#09111b';
         this._roundRect(ctx, mx, my, mw, mh, 6);
         ctx.fill();
         ctx.strokeStyle = b.state.active ? '#38bdf8' : '#334155';
+        ctx.lineWidth = 1.5;
         ctx.stroke();
 
         const snap = b.state.snap;
-        if (snap && snap.name) {
-          // 受信したブロックをミニチュアとして表示
-          ctx.fillStyle = '#1b2232';
-          this._roundRect(ctx, mx + 8, my + 8, mw - 16, mh - 16, 6);
-          ctx.fill();
-          ctx.strokeStyle = snap.active ? '#00e676' : '#475569';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-
-          ctx.fillStyle = snap.color || '#0284c7';
-          this._roundRectTop(ctx, mx + 8, my + 8, mw - 16, 18, 6);
-          ctx.fill();
-
-          ctx.fillStyle = '#ffffff';
+        if (snap && snap.type && global.ComputerCreate.BLOCK_MAP[snap.type]) {
+          // 受信したブロックの状態と見た目をそのまま実体描画
+          const virtualBlk = {
+            id: '__remote_preview__',
+            type: snap.type,
+            x: 0,
+            y: 0,
+            state: snap.state || {},
+            inputValues: snap.inputValues || {},
+            outputValues: snap.outputValues || {}
+          };
+          this._drawExactBlockPreview(ctx, virtualBlk, mx, my, mw, mh, {
+            badgePrefix: '🌐 ',
+            accentColor: snap.active ? '#38bdf8' : '#64748b'
+          });
+        } else if (snap && snap.name) {
+          ctx.fillStyle = '#7dd3fc';
           ctx.font = 'bold 10px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(snap.name.slice(0, 10), mx + mw / 2, my + 17);
-
-          ctx.fillStyle = snap.active ? '#69f0ae' : '#cbd5e1';
+          ctx.fillText(snap.name.slice(0, 12), mx + mw / 2, my + mh / 2 - 8);
+          ctx.fillStyle = '#cbd5e1';
           ctx.font = 'bold 11px monospace';
-          ctx.fillText((snap.summary || '').slice(0, 12), mx + mw / 2, my + 44);
+          ctx.fillText((snap.summary || '').slice(0, 14), mx + mw / 2, my + mh / 2 + 10);
         } else {
           ctx.fillStyle = '#64748b';
           ctx.font = '10px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('ブロック受信待ち', mx + mw / 2, my + mh / 2);
+          ctx.fillText('ブロック受信待ち', mx + mw / 2, my + mh / 2 - 6);
+          ctx.font = '9px monospace';
+          ctx.fillText(`CH:${(b.state.channel || 'blk1').slice(0, 10)}`, mx + mw / 2, my + mh / 2 + 10);
         }
       } else if (b.type === 'net_temp_chat') {
         const mx = b.x + 42;
@@ -1810,7 +1815,7 @@
     }
 
     _getMirrorSliderTrack(mirrorBlk) {
-      return { x: mirrorBlk.x + 48, y: mirrorBlk.y + 116, w: 128, h: 12 };
+      return { x: mirrorBlk.x + 54, y: mirrorBlk.y + 122, w: 128, h: 12 };
     }
 
     _drawSliderBar(ctx, b, track) {
@@ -1840,8 +1845,8 @@
     }
 
     _getMirrorPadRects(mirrorBlk) {
-      const bx = mirrorBlk.x + 68;
-      const by = mirrorBlk.y + 62;
+      const bx = mirrorBlk.x + 73;
+      const by = mirrorBlk.y + 66;
       const s = 30;
       return {
         up:    { x: bx + s,     y: by,          w: s, h: s, label: '▲' },
@@ -1862,11 +1867,89 @@
       return null;
     }
 
+    /**
+     * 任意のブロック（ローカルまたはオンライン受信スナップショット）を
+     * 指定矩形 (mx, my, mw, mh) 内に本物そのままの見た目＆状態で高精度描画する共通レンダラー
+     */
+    _drawExactBlockPreview(ctx, target, mx, my, mw, mh, options) {
+      const opts = options || {};
+      const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
+      if (!tDef) return;
+
+      // 上部対象名バー
+      ctx.fillStyle = opts.accentColor || '#2dd4bf';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${opts.badgePrefix || '🔗 '}${tDef.name}`, mx + mw / 2, my + 11);
+
+      const innerX = mx + 4;
+      const innerY = my + 20;
+      const innerW = mw - 8;
+      const innerH = mh - (opts.footerHint ? 36 : 24);
+
+      // 画面ブロックはモニター領域いっぱいに鮮明描画
+      if (target.type === 'scr_display') {
+        this._drawScreenMonitor(ctx, target, { x: innerX, y: innerY, w: innerW, h: innerH });
+      } else if (target.type === 'image_val') {
+        const fakeScreen = {
+          state: {
+            screenData: target.state && target.state.imageDataUrl
+              ? { ready: true, bgColor: '#0b1220', res: null, layers: [{ kind: 'image', dataUrl: target.state.imageDataUrl }] }
+              : null
+          }
+        };
+        this._drawScreenMonitor(ctx, fakeScreen, { x: innerX, y: innerY, w: innerW, h: innerH });
+      } else {
+        // 無限再帰ガード（mirror→mirror / rx→rx）
+        this._mirrorDepth = (this._mirrorDepth || 0) + 1;
+        if (this._mirrorDepth <= 2) {
+          const pad = 6;
+          const scale = Math.min(
+            (innerW - pad * 2) / Math.max(1, tDef.width),
+            (innerH - pad * 2) / Math.max(1, tDef.height),
+            1.45
+          );
+          const drawW = tDef.width * scale;
+          const drawH = tDef.height * scale;
+          const ox = innerX + (innerW - drawW) / 2;
+          const oy = innerY + (innerH - drawH) / 2;
+
+          const virtualBlk = {
+            id: '__exact_preview__',
+            type: target.type,
+            x: 0,
+            y: 0,
+            state: target.state || {},
+            inputValues: target.inputValues || {},
+            outputValues: target.outputValues || {}
+          };
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(innerX, innerY, innerW, innerH);
+          ctx.clip();
+          ctx.translate(ox, oy);
+          ctx.scale(scale, scale);
+          this._drawBlock(ctx, virtualBlk);
+          ctx.restore();
+        }
+        this._mirrorDepth -= 1;
+      }
+
+      if (opts.footerHint) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(opts.footerHint, mx + mw / 2, my + mh - 8);
+      }
+    }
+
     _drawBlockMirror(ctx, b) {
       const mx = b.x + 42;
-      const my = b.y + 30;
-      const mw = 140;
-      const mh = 172;
+      const my = b.y + 28;
+      const mw = 152;
+      const mh = 184;
       const target = b.state.targetBlockId ? this.sim.getBlock(b.state.targetBlockId) : null;
 
       if (!target) {
@@ -1884,29 +1967,7 @@
         return;
       }
 
-      // 画面ブロックのコピー表示
-      if (target.type === 'scr_display') {
-        const fakeScreen = { x: b.x, y: b.y, state: target.state };
-        this._drawScreenMonitor(ctx, fakeScreen);
-        return;
-      }
-
-      // 画像ブロックのコピー表示
-      if (target.type === 'image_val') {
-        const fakeScreen = {
-          x: b.x,
-          y: b.y,
-          state: {
-            screenData: target.state.imageDataUrl
-              ? { ready: true, bgColor: '#0b1220', res: null, layers: [{ kind: 'image', dataUrl: target.state.imageDataUrl }] }
-              : null
-          }
-        };
-        this._drawScreenMonitor(ctx, fakeScreen);
-        return;
-      }
-
-      // 枠＆対象名バー
+      // 枠背景
       ctx.fillStyle = '#0d1522';
       this._roundRect(ctx, mx, my, mw, mh, 6);
       ctx.fill();
@@ -1915,23 +1976,24 @@
       ctx.stroke();
 
       const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
-      ctx.fillStyle = '#2dd4bf';
-      ctx.font = 'bold 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`🔗 ${tDef ? tDef.name : target.type}`, mx + mw / 2, my + 14);
-
       const cx = mx + mw / 2;
-      const cy = my + mh / 2 + 6;
 
+      // 操作パッドとバーは直接指で操作しやすい専用拡大UIを維持
       if (target.type === 'ctrl_pad') {
+        ctx.fillStyle = '#2dd4bf';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`🔗 ${tDef ? tDef.name : target.type}`, cx, my + 12);
+
         const rects = this._getMirrorPadRects(b);
+        const wireStyle = this.getWireColorStyle();
         for (const dir of ['up', 'down', 'left', 'right']) {
           const r = rects[dir];
           const pressed = !!target.state[dir];
-          ctx.fillStyle = pressed ? '#00e676' : '#263248';
+          ctx.fillStyle = pressed ? wireStyle.main : '#263248';
           this._roundRect(ctx, r.x, r.y, r.w, r.h, 5);
           ctx.fill();
-          ctx.strokeStyle = pressed ? '#b9f6ca' : '#475569';
+          ctx.strokeStyle = pressed ? (wireStyle.outline || wireStyle.pulse) : '#475569';
           ctx.stroke();
           ctx.fillStyle = pressed ? '#0b1220' : '#f8fafc';
           ctx.font = 'bold 13px sans-serif';
@@ -1940,67 +2002,29 @@
         }
         ctx.fillStyle = '#ffd54f';
         ctx.font = 'bold 12px monospace';
-        ctx.fillText(`VAL: ${target.state.value ?? 0}`, cx, my + mh - 12);
-      } else if (target.type === 'slider_bar') {
-        this._drawSliderBar(ctx, target, this._getMirrorSliderTrack(b));
-      } else if (target.type === 'switch') {
-        ctx.fillStyle = target.state.on ? '#00e676' : '#37474f';
-        this._roundRect(ctx, cx - 32, cy - 14, 64, 28, 14);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(target.state.on ? cx + 16 : cx - 16, cy, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '10px sans-serif';
-        ctx.fillText('タップで切替', cx, cy + 32);
-      } else if (target.type === 'button') {
-        ctx.fillStyle = target.state.pressed ? '#ff7043' : '#475569';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(target.state.pressed ? 'ON' : 'PUSH', cx, cy + 1);
-      } else if (target.type === 'led') {
-        ctx.fillStyle = target.state.on ? '#00e676' : '#263238';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 26, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#64748b';
-        ctx.stroke();
-      } else if (target.type === 'seg7') {
-        this._drawSevenSegment(ctx, cx - 26, cy - 34, 52, 68, target.state.value || 0);
-      } else if (target.type === 'text_screen') {
-        ctx.fillStyle = '#69f0ae';
-        ctx.font = 'bold 11px monospace';
-        ctx.textAlign = 'left';
-        const txt = String(target.state.text || target.state.liveStatus || '(空)').slice(0, 50);
-        for (let i = 0; i < 5; i++) {
-          const line = txt.slice(i * 10, (i + 1) * 10);
-          if (line) ctx.fillText(line, mx + 10, my + 40 + i * 20);
-        }
-      } else if (target.type === 'bin_to_char') {
-        ctx.fillStyle = '#69f0ae';
-        ctx.font = 'bold 48px monospace';
-        ctx.fillText(target.state.char || '·', cx, cy);
-      } else if (target.type === 'number_val' || target.type === 'counter_dec' || target.type === 'counter_bin') {
-        const val = target.state.value !== undefined ? target.state.value : (target.state.count ?? 0);
-        ctx.fillStyle = '#ffd54f';
-        ctx.font = 'bold 28px monospace';
-        ctx.fillText(String(val), cx, cy);
-      } else {
-        const firstOutKey = tDef && tDef.outputs[0] ? tDef.outputs[0].id : null;
-        const val = firstOutKey ? target.outputValues[firstOutKey] : 0;
-        const label =
-          val && typeof val === 'object' && val.__kind === 'num' ? `NUM: ${val.value}` :
-          val && typeof val === 'object' && val.__kind === 'text' ? `"${String(val.text).slice(0, 10)}"` :
-          val && typeof val === 'object' && val.__kind === 'color' ? val.color :
-          (val ? 'ON (1)' : 'OFF (0)');
-        ctx.fillStyle = val ? '#69f0ae' : '#94a3b8';
-        ctx.font = 'bold 14px monospace';
-        ctx.fillText(label, cx, cy);
+        ctx.fillText(`VAL: ${target.state.value ?? 0}`, cx, my + mh - 14);
+        return;
       }
+
+      if (target.type === 'slider_bar') {
+        ctx.fillStyle = '#2dd4bf';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`🔗 ${tDef ? tDef.name : target.type}`, cx, my + 12);
+        this._drawSliderBar(ctx, target, this._getMirrorSliderTrack(b));
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '9px sans-serif';
+        ctx.fillText('👆 ドラッグで遠隔操作', cx, my + mh - 12);
+        return;
+      }
+
+      // その他すべてのブロック（画面・画像・LED・スイッチ・7セグ・テキスト画面・演算・変数など全種）を実体そのまま高精度描画
+      const isInteractive = !!(tDef && (tDef.onClick || tDef.momentary));
+      this._drawExactBlockPreview(ctx, target, mx, my, mw, mh, {
+        badgePrefix: '🔗 ',
+        accentColor: '#2dd4bf',
+        footerHint: isInteractive ? '👆 タップで遠隔操作' : ''
+      });
     }
 
     _getCtrlPadRects(b) {
@@ -2093,12 +2117,12 @@
       ctx.restore();
     }
 
-    _drawScreenMonitor(ctx, b) {
-        const mx = b.x + 40;
-        const my = b.y + 30;
-        const mw = 160;
-        const mh = 180;
-        const sd = b.state.screenData;
+    _drawScreenMonitor(ctx, b, customRect) {
+        const mx = customRect ? customRect.x : (b.x + 40);
+        const my = customRect ? customRect.y : (b.y + 30);
+        const mw = customRect ? customRect.w : 160;
+        const mh = customRect ? customRect.h : 180;
+        const sd = b.state && b.state.screenData;
 
         ctx.save();
         ctx.beginPath();

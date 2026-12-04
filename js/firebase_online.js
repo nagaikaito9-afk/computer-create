@@ -292,16 +292,37 @@
 
     publishBlockSnapshot(roomId, channel, snapshot) {
       const key = `${sanitizeKey(roomId, 'room1')}/${sanitizeKey(channel, 'blk1')}`;
+      const sanitizeClone = (obj, maxChars) => {
+        if (!obj || typeof obj !== 'object') return {};
+        try {
+          const json = JSON.stringify(obj);
+          if (!json || json.length > maxChars) return {};
+          return JSON.parse(json);
+        } catch (e) {
+          return {};
+        }
+      };
+
       const safeSnap = snapshot ? {
         type: String(snapshot.type || '').slice(0, 24),
         name: String(snapshot.name || '').slice(0, 24),
         color: /^#[0-9a-fA-F]{6}$/.test(String(snapshot.color || '')) ? snapshot.color : '#0284c7',
         summary: String(snapshot.summary || '').slice(0, 32),
         active: !!snapshot.active,
+        state: sanitizeClone(snapshot.state, 65000),
+        inputValues: sanitizeClone(snapshot.inputValues, 8000),
+        outputValues: sanitizeClone(snapshot.outputValues, 8000),
         ts: Date.now()
       } : null;
 
-      const sig = JSON.stringify(safeSnap ? { t: safeSnap.type, s: safeSnap.summary, a: safeSnap.active } : null);
+      const sig = JSON.stringify(safeSnap ? {
+        t: safeSnap.type,
+        s: safeSnap.summary,
+        a: safeSnap.active,
+        st: safeSnap.state,
+        iv: safeSnap.inputValues,
+        ov: safeSnap.outputValues
+      } : null);
       if (this.lastSentMap.get('blk:' + key) === sig) return;
       if (!this._canWrite('blk:' + key, 100)) return;
       this.lastSentMap.set('blk:' + key, sig);

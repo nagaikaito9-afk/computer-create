@@ -347,6 +347,7 @@
           sim: this,
           getSourceBlock: getSourceBlock,
           getTargetBlock: getTargetBlock,
+          getBlockById: (id) => blockMap[id] || null,
           playBeep: () => this.playBeep()
         };
         const res = def.evaluate(b.inputValues, b.state, ctx) || {};

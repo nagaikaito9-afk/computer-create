@@ -1492,29 +1492,46 @@
       short: 'COPY',
       category: 'output',
       color: '#00897b',
-      width: 224,
-      height: 214,
+      width: 236,
+      height: 224,
       inputs: [{ id: 'linkIn', label: '対象IN' }],
       outputs: [{ id: 'linkOut', label: '対象OUT' }],
-      description: '対象ブロックの入力または出力ピンに繋ぎ、そのブロックの状態をコピー表示＆遠隔操作できる（裏回路を隠すのに便利）。',
-      initState: () => ({ targetBlockId: null, targetType: null, targetName: '未接続' }),
+      description: '対象ブロックの入力または出力ピンに繋ぎ、そのブロックの見た目と状態を高精度にコピー表示＆遠隔操作できる（裏回路を隠すのに便利）。',
+      initState: () => ({ targetBlockId: null, targetType: null, targetName: '未接続', linkedViaIn: false }),
       evaluate: (inp, st, ctx) => {
         let target = null;
+        let viaIn = false;
         if (ctx && ctx.getSourceBlock) {
           target = ctx.getSourceBlock(ctx.blockId, 'linkIn');
+          if (target) viaIn = true;
         }
         if (!target && ctx && ctx.getTargetBlock) {
           target = ctx.getTargetBlock(ctx.blockId, 'linkOut');
+        }
+        // 別の block_mirror に繋がっている場合は元ブロックを最大3ホップまで追跡
+        let hops = 0;
+        while (target && target.type === 'block_mirror' && target.state && target.state.targetBlockId && hops < 3) {
+          const next = ctx && ctx.getBlockById ? ctx.getBlockById(target.state.targetBlockId) : null;
+          if (!next || next.id === ctx.blockId || next.id === target.id) break;
+          target = next;
+          hops++;
         }
         if (target && target.id !== ctx.blockId) {
           const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
           st.targetBlockId = target.id;
           st.targetType = target.type;
           st.targetName = tDef ? tDef.name : target.type;
+          st.linkedViaIn = viaIn;
+          // linkIn接続時は対象ブロックの出力信号をlinkOutへもミラー伝播
+          if (viaIn && tDef && tDef.outputs && tDef.outputs.length > 0) {
+            const firstOut = target.outputValues ? target.outputValues[tDef.outputs[0].id] : 0;
+            return { linkOut: firstOut !== undefined ? firstOut : 0 };
+          }
         } else {
           st.targetBlockId = null;
           st.targetType = null;
           st.targetName = '未接続';
+          st.linkedViaIn = false;
         }
         return { linkOut: 0 };
       }
@@ -2259,21 +2276,23 @@
         const def = global.ComputerCreate.BLOCK_MAP[srcBlk.type];
         st.targetName = def ? def.name : srcBlk.type;
 
-        // 接続元ブロックの現在状態をわかりやすいサマリーに変換
+        // 接続元ブロックの現在状態をわかりやすいサマリー＋完全状態クローンに変換
         let summary = '';
         let active = false;
         const s = srcBlk.state || {};
         if (srcBlk.type === 'switch') { summary = s.on ? 'ON (1)' : 'OFF (0)'; active = !!s.on; }
         else if (srcBlk.type === 'number_val') { summary = `値: ${s.value ?? 0}`; active = true; }
-        else if (srcBlk.type === 'text_val') { summary = s.powered ? (s.text || '') : 'OFF'; active = !!s.powered; }
+        else if (srcBlk.type === 'text_val') { summary = String(s.text || '').slice(0, 20); active = true; }
         else if (srcBlk.type === 'color_val') { summary = s.color || '#38bdf8'; active = true; }
         else if (srcBlk.type === 'image_val') { summary = s.imageDataUrl ? `🖼️ ${String(s.imageName || 'IMG').slice(0, 8)}` : '🖼️ 未選択'; active = !!s.imageDataUrl; }
         else if (srcBlk.type === 'var_ref') { summary = `$${s.varName || '?'}=${s.preview || '0'}`; active = !!s.exists; }
         else if (srcBlk.type === 'ctrl_pad') { summary = `PAD:${s.value ?? 0}`; active = !!(s.up || s.down || s.left || s.right); }
+        else if (srcBlk.type === 'slider_bar') { summary = `BAR:${s.value ?? 0}`; active = true; }
         else if (srcBlk.type === 'loop_block') { summary = s.running ? `LOOP #${s.loops || 0}` : '停止'; active = !!s.running; }
         else if (srcBlk.type === 'buffer') { summary = s.savedVal ? '保存ON' : '待機'; active = !!s.savedVal; }
         else if (srcBlk.type === 'counter_dec' || srcBlk.type === 'counter_bin') { summary = `CNT: ${s.count ?? 0}`; active = (s.count || 0) > 0; }
         else if (srcBlk.type === 'clock') { summary = s.out ? `CLK ON (${s.effSpeed || s.speed}x)` : `CLK OFF (${s.effSpeed || s.speed}x)`; active = !!s.out; }
+        else if (srcBlk.type === 'scr_display') { summary = s.screenData && s.screenData.ready ? '画面 ON' : '画面 OFF'; active = !!(s.screenData && s.screenData.ready); }
         else if (s.result !== undefined) { summary = `結果: ${s.result}`; active = true; }
         else {
           const val = inp.blk;
@@ -2291,7 +2310,10 @@
             name: st.targetName,
             color: def ? def.color : '#0284c7',
             summary: summary,
-            active: active
+            active: active,
+            state: srcBlk.state || {},
+            inputValues: srcBlk.inputValues || {},
+            outputValues: srcBlk.outputValues || {}
           });
         }
         return { ok: 1 };
@@ -2303,11 +2325,11 @@
       short: 'RX-BLK',
       category: 'online',
       color: '#0ea5e9',
-      width: 196,
-      height: 122,
+      width: 244,
+      height: 224,
       inputs: [{ id: 'conn', label: '接続' }],
       outputs: [{ id: 'active', label: '状態' }],
-      description: '「オンラインブロック送信」から送られてきたブロックとそのリアルタイム状態をそのまま表示する。',
+      description: '「オンラインブロック送信」から送られてきたブロックの状態と見た目をそのまま表示する。',
       initState: () => ({ channel: 'blk1', snap: null, active: false, lastRoomId: null }),
       evaluate: (inp, st) => {
         if (!inp.conn || inp.conn.__kind !== 'online') {
