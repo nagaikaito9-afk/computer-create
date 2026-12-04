@@ -13,9 +13,10 @@
     { id: 'math',    name: '🧮 演算・算術',         color: '#ba68c8' },
     { id: 'memory',  name: '⏱️ カウンタ・メモリ',   color: '#4db6ac' },
     { id: 'routing', name: '🔀 配線・タイミング',   color: '#90a4ae' },
-    { id: 'output',  name: '📺 出力・表示・変換',   color: '#81c784' },
-    { id: 'screen',  name: '🖥️ 画面シリーズ',       color: '#ff8a65' },
-    { id: 'online',  name: '🌐 オンラインシリーズ', color: '#38bdf8' }
+    { id: 'output',   name: '📺 出力・表示・変換',   color: '#81c784' },
+    { id: 'screen',   name: '🖥️ 画面シリーズ',       color: '#ff8a65' },
+    { id: 'variable', name: '📦 変数シリーズ',       color: '#f472b6' },
+    { id: 'online',   name: '🌐 オンラインシリーズ', color: '#38bdf8' }
   ];
 
   // ピン構造: { id, label }
@@ -360,13 +361,27 @@
       name: 'バッファ / 分岐',
       short: 'BUF',
       category: 'logic',
-      color: '#29b6f6',
-      width: 98,
-      height: 56,
+      color: '#00838f',
+      width: 128,
+      height: 114,
+      interactive: true,
       inputs: [{ id: 'a', label: 'IN' }],
-      outputs: [{ id: 'out', label: 'OUT' }],
-      description: '入力信号をそのまま中継・配線整理に使う。',
-      evaluate: (inp) => ({ out: inp.a ? 1 : 0 })
+      outputs: [
+        { id: 'out', label: '1' },
+        { id: 'o2', label: '2' },
+        { id: 'o3', label: '3' },
+        { id: 'o4', label: '4' }
+      ],
+      description: '電気・数値・文字・画面などの入力状態を保存しながら4つに分岐出力する。本体クリックで保存をリセット。',
+      initState: () => ({ savedVal: 0 }),
+      onClick: (st) => { st.savedVal = 0; },
+      evaluate: (inp, st) => {
+        if (inp.a !== undefined && inp.a !== 0 && inp.a !== null) {
+          st.savedVal = inp.a;
+        }
+        const v = st.savedVal || 0;
+        return { out: v, o2: v, o3: v, o4: v };
+      }
     },
 
     // =========================================================
@@ -982,33 +997,6 @@
       }
     },
     {
-      type: 'power_dist',
-      name: '電力分散',
-      short: 'DIST',
-      category: 'routing',
-      color: '#00838f',
-      width: 126,
-      height: 114,
-      interactive: true,
-      inputs: [{ id: 'in', label: '電力' }],
-      outputs: [
-        { id: 'o1', label: '1' },
-        { id: 'o2', label: '2' },
-        { id: 'o3', label: '3' },
-        { id: 'o4', label: '4' }
-      ],
-      description: '入力ピンに1つの電力をつなぎ、電力の状態を保存（保持）しながら4つに分散させる。クリックで保持リセット。',
-      initState: () => ({ savedPower: 0 }),
-      onClick: (st) => { st.savedPower = 0; },
-      evaluate: (inp, st) => {
-        if (inp.in) {
-          st.savedPower = inp.in;
-        }
-        const v = st.savedPower || 0;
-        return { o1: v, o2: v, o3: v, o4: v };
-      }
-    },
-    {
       type: 'loop_block',
       name: 'ループ',
       short: 'LOOP',
@@ -1061,27 +1049,6 @@
           return { start: 1 };
         }
         return { start: 0 };
-      }
-    },
-    {
-      type: 'splitter',
-      name: '4分岐スプリッタ',
-      short: 'SPLIT',
-      category: 'routing',
-      color: '#455a64',
-      width: 118,
-      height: 110,
-      inputs: [{ id: 'in', label: 'IN' }],
-      outputs: [
-        { id: 'o1', label: '1' },
-        { id: 'o2', label: '2' },
-        { id: 'o3', label: '3' },
-        { id: 'o4', label: '4' }
-      ],
-      description: '便利ブロック：1本の信号（電気・数値・画面データ）を4本へ綺麗に分配する。',
-      evaluate: (inp) => {
-        const v = inp.in || 0;
-        return { o1: v, o2: v, o3: v, o4: v };
       }
     },
 
@@ -1643,7 +1610,117 @@
     },
 
     // =========================================================
-    // 8. オンラインブロックシリーズ (5種)
+    // 8. 変数シリーズ (3種)
+    // =========================================================
+    {
+      type: 'var_create',
+      name: '変数作成',
+      short: 'V-NEW',
+      category: 'variable',
+      color: '#db2777',
+      width: 146,
+      height: 82,
+      inputs: [
+        { id: 'pwr', label: '電源' },
+        { id: 'nameTxt', label: '変数名' }
+      ],
+      outputs: [{ id: 'ok', label: '状態' }],
+      description: '電源につなぎ、文字ブロックで変数名を設定して変数を作成。このブロックを削除すると変数も削除される。',
+      initState: () => ({ varName: '', active: false }),
+      evaluate: (inp, st, ctx) => {
+        if (!inp.pwr) {
+          st.active = false;
+          return { ok: 0 };
+        }
+        const rawName = (inp.nameTxt && typeof inp.nameTxt === 'object' && inp.nameTxt.__kind === 'text')
+          ? String(inp.nameTxt.text || '').trim().slice(0, 20)
+          : '';
+        if (!rawName) {
+          st.active = false;
+          return { ok: 0 };
+        }
+        if (ctx && ctx.sim) {
+          if (st.varName && st.varName !== rawName) {
+            ctx.sim.deleteVariableByCreator(ctx.blockId, st.varName);
+          }
+          ctx.sim.ensureVariable(rawName, ctx.blockId);
+        }
+        st.varName = rawName;
+        st.active = true;
+        return { ok: 1 };
+      }
+    },
+    {
+      type: 'var_ref',
+      name: '変数',
+      short: 'VAR',
+      category: 'variable',
+      color: '#ec4899',
+      width: 142,
+      height: 76,
+      inputs: [],
+      outputs: [{ id: 'val', label: '値' }],
+      description: '変数作成ブロックで作った変数を右下設定で呼び出し、他のブロックに接続する。電源は必要ない。',
+      initState: () => ({ varName: '', preview: '未選択', exists: false }),
+      evaluate: (inp, st, ctx) => {
+        const name = st.varName || '';
+        if (!name || !ctx || !ctx.sim || !ctx.sim.hasVariable(name)) {
+          st.exists = false;
+          st.preview = name ? '(削除済)' : '未選択';
+          return { val: 0 };
+        }
+        st.exists = true;
+        const v = ctx.sim.getVariableValue(name);
+        if (v && typeof v === 'object' && v.__kind === 'num') st.preview = String(v.value);
+        else if (v && typeof v === 'object' && v.__kind === 'text') st.preview = `"${String(v.text).slice(0, 8)}"`;
+        else if (v && typeof v === 'object' && v.__kind === 'color') st.preview = v.color;
+        else st.preview = String(v || 0);
+        return { val: v };
+      }
+    },
+    {
+      type: 'var_set',
+      name: '変数内容変更',
+      short: 'V-SET',
+      category: 'variable',
+      color: '#be185d',
+      width: 152,
+      height: 100,
+      inputs: [
+        { id: 'target', label: '変数' },
+        { id: 'val', label: '内容' },
+        { id: 'trig', label: '実行' }
+      ],
+      outputs: [{ id: 'done', label: '完了' }],
+      description: '「変数」ブロックにつなぎ、「内容」ピンへ文字や数値などを接続して変数の中身を書き換える（実行ピン未接続なら常時反映）。',
+      initState: () => ({ targetName: '', updated: false }),
+      evaluate: (inp, st, ctx) => {
+        const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'target') : null;
+        if (!srcBlk || srcBlk.type !== 'var_ref' || !srcBlk.state.varName) {
+          st.targetName = '';
+          st.updated = false;
+          return { done: 0 };
+        }
+        const name = srcBlk.state.varName;
+        st.targetName = name;
+        if (!ctx.sim || !ctx.sim.hasVariable(name)) {
+          st.updated = false;
+          return { done: 0 };
+        }
+        const trigConnected = !!(ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'trig'));
+        const shouldWrite = !trigConnected || !!inp.trig;
+        if (shouldWrite && inp.val !== undefined && inp.val !== null) {
+          ctx.sim.setVariableValue(name, inp.val);
+          st.updated = true;
+          return { done: 1 };
+        }
+        st.updated = false;
+        return { done: 0 };
+      }
+    },
+
+    // =========================================================
+    // 9. オンラインブロックシリーズ (5種)
     // =========================================================
     {
       type: 'net_connect',

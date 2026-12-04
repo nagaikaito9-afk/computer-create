@@ -333,6 +333,25 @@
           reader.readAsDataURL(file);
         });
         addRow('画像読込:', fileInp);
+      } else if (blk.type === 'var_ref') {
+        const sel = document.createElement('select');
+        const names = sim.getVariableNames();
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = names.length > 0 ? '-- 変数を選択 --' : '(変数作成で作成してください)';
+        sel.appendChild(emptyOpt);
+        names.forEach((n) => {
+          const opt = document.createElement('option');
+          opt.value = n;
+          opt.textContent = `$${n}`;
+          if (blk.state.varName === n) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', () => {
+          blk.state.varName = sel.value;
+          if (sel.value) showToast(`変数「$${sel.value}」を呼び出しました`);
+        });
+        addRow('呼び出す変数:', sel);
       } else if (blk.type === 'net_connect') {
         const roomInp = document.createElement('input');
         roomInp.type = 'text';

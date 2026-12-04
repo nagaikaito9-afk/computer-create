@@ -421,24 +421,24 @@
     },
     {
       id: 20,
-      title: '実践15：新ブロック「電力分散」で電力を保存＆4分岐',
-      summary: '「電力分散」は入力に1度電気が入ると、その電力状態を保存しながら4つの出力ピンへ同時に分散します！プッシュボタン→電力分散→LED×2をつないで試しましょう。',
-      hint: 'ボタンを一瞬押すだけで電力が保存され、LEDが点灯し続けます。電力分散本体をクリックすると保存がリセットされます。',
+      title: '実践15：「バッファ / 分岐」で電気の状態を保存＆4分岐',
+      summary: '「バッファ / 分岐」は入力に電気が入ると状態を保存しながら4つの出力ピンへ同時に分岐します！電源→バッファ/分岐→LED×2をつないで試しましょう。',
+      hint: '入力が切れても状態が保存され続けます。本体をクリックすると保存がリセットされます。',
       check: (sim) => {
-        const dist = sim.blocks.some((b) => b.type === 'power_dist' && b.state.savedPower);
+        const buf = sim.blocks.some((b) => b.type === 'buffer' && b.state.savedVal);
         const litCount = sim.blocks.filter((b) => b.type === 'led' && b.state.on).length;
-        return dist && litCount >= 2;
+        return buf && litCount >= 2;
       },
       solution: {
         blocks: [
           { id: 'b_1', type: 'power', x: 60, y: 150 },
-          { id: 'b_2', type: 'power_dist', x: 220, y: 130 },
+          { id: 'b_2', type: 'buffer', x: 220, y: 130 },
           { id: 'b_3', type: 'led', x: 420, y: 110 },
           { id: 'b_4', type: 'led', x: 420, y: 190 }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'in' },
-          { fromBlockId: 'b_2', fromPin: 'o1', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
           { fromBlockId: 'b_2', fromPin: 'o2', toBlockId: 'b_4', toPin: 'in' }
         ]
       }
@@ -547,9 +547,114 @@
     },
     {
       id: 25,
-      title: '実践20：コンピュータークリエイト 2.3.1 マスター！',
-      summary: '全25ページ完走おめでとうございます！全67種類のブロック（論理ゲート・四則演算・数値・文字・色・画面シリーズ・電力分散・オンラインシリーズ）を使って自分だけのコンピューターを作りましょう！',
-      hint: '右クリックメニューの「📋 複製」やカテゴリタブ絞り込み、サンプル回路もぜひ活用してみてください。',
+      title: '実践20：ループブロックで繰り返し処理を作ろう',
+      summary: '「ループ」は電源につながれている間、スタート→回路→フィニッシュの順で繰り返し実行します！電源→ループ→カウントをつないで自動でカウントアップさせましょう。',
+      hint: '電源→ループ(電源)、ループ(スタート)→カウント(CLK)＆ループ(フィニッシュ)へつなぐと繰り返し動きます。',
+      check: (sim) => {
+        const lp = sim.blocks.some((b) => b.type === 'loop_block' && b.state.loops >= 2);
+        const cnt = sim.blocks.some((b) => b.type === 'counter_dec' && b.state.count >= 2);
+        return lp && cnt;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 50, y: 140 },
+          { id: 'b_2', type: 'loop_block', x: 200, y: 130 },
+          { id: 'b_3', type: 'counter_dec', x: 410, y: 130 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_3', toPin: 'clk' },
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_2', toPin: 'finish' }
+        ]
+      }
+    },
+    {
+      id: 26,
+      title: '実践21：操作ブロックで上下左右＆数値加減をしよう',
+      summary: '「操作」ブロックには上下左右ボタンがついています。画面操作ブロックへ繋ぐほか、「数値」ピンを数値系ブロックに繋ぐと▲で+1・▼で-1になります！',
+      hint: '操作(数値) → テキスト画面(値/文) または 数値(操作) に繋いで、ブロック上の▲・▼ボタンを押してみましょう。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'ctrl_pad') && sim.wires.some((w) => {
+          const src = sim.getBlock(w.fromBlockId);
+          return src && src.type === 'ctrl_pad';
+        });
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'ctrl_pad', x: 80, y: 120, state: { up: false, down: false, left: false, right: false, value: 3, seq: 3, lastDelta: 1 } },
+          { id: 'b_2', type: 'number_val', x: 300, y: 150 },
+          { id: 'b_3', type: 'text_screen', x: 480, y: 80 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'num', toBlockId: 'b_2', toPin: 'ctrl' },
+          { fromBlockId: 'b_2', fromPin: 'val', toBlockId: 'b_3', toPin: 'num' }
+        ]
+      }
+    },
+    {
+      id: 27,
+      title: '実践22：変数シリーズ①「変数作成」で変数を作ろう',
+      summary: '「変数作成」に電源と文字ブロック(変数名)をつないで変数を作りましょう！このブロックを削除すると、作った変数も自動で削除されます。',
+      hint: '電源→文字ブロック(名前例: score)→変数作成(変数名)、さらに電源→変数作成(電源)へつなぎます。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'var_create' && b.state.active && b.state.varName);
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 50, y: 120 },
+          { id: 'b_2', type: 'text_val', x: 190, y: 200, state: { text: 'score' } },
+          { id: 'b_3', type: 'var_create', x: 390, y: 120 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' }
+        ]
+      }
+    },
+    {
+      id: 28,
+      title: '実践23：変数シリーズ②「変数」＆「変数内容変更」',
+      summary: '「変数」ブロックは電源不要で、右下設定から作成済み変数を呼び出せます。「変数内容変更」を「変数」につなぎ、数値や文字を書き込んでテキスト画面に表示しましょう！',
+      hint: '変数ブロック → 変数内容変更(変数)、数値ブロック → 変数内容変更(内容) とつなぐと、変数の中身が維持され他の場所でも使えます。',
+      check: (sim) => {
+        const setOk = sim.blocks.some((b) => b.type === 'var_set' && b.state.updated);
+        const refOk = sim.blocks.some((b) => b.type === 'var_ref' && b.state.exists);
+        return setOk && refOk;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 30, y: 60 },
+          { id: 'b_2', type: 'text_val', x: 160, y: 130, state: { text: 'hp' } },
+          { id: 'b_3', type: 'var_create', x: 350, y: 60 },
+          { id: 'b_4', type: 'var_ref', x: 30, y: 240, state: { varName: 'hp' } },
+          { id: 'b_5', type: 'number_val', x: 30, y: 340, state: { value: 99 } },
+          { id: 'b_6', type: 'var_set', x: 240, y: 250 },
+          { id: 'b_7', type: 'text_screen', x: 460, y: 210 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' },
+          { fromBlockId: 'b_4', fromPin: 'val', toBlockId: 'b_6', toPin: 'target' },
+          { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_6', toPin: 'val' },
+          { fromBlockId: 'b_4', fromPin: 'val', toBlockId: 'b_7', toPin: 'num' }
+        ]
+      }
+    },
+    {
+      id: 29,
+      title: '実践24：変数×ループ×画面シリーズの活用テクニック',
+      summary: '変数は値がずっと維持されるため、ループ内のスコア保存や、画面シリーズの色・文字・画素数の切り替えスイッチとしても活躍します！複数箇所に「変数」ブロックを置いて共有できます。',
+      hint: '「変数作成」は1つだけでOK。同じ変数名を選んだ「変数」ブロックを何個でも置いて回路のあちこちへ値を配れます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 30,
+      title: '実践25：コンピュータークリエイト 2.5 マスター！（最終ページ）',
+      summary: '全30ページ完走おめでとうございます！論理ゲート・四則演算・バッファ/分岐・ループ・操作・変数シリーズ・画面シリーズ・オンラインシリーズを組み合わせて、あなただけのコンピューターを完成させましょう！',
+      hint: 'チュートリアルは全30ページ固定です。いつでも「🎓 チュートリアル」ボタンから復習できます。',
       check: () => false,
       solution: null
     }
@@ -660,6 +765,7 @@
     }
   ];
 
-  global.ComputerCreate.TUTORIALS = TUTORIALS;
+  // チュートリアルは30ページ固定（30以上は増やさない）
+  global.ComputerCreate.TUTORIALS = TUTORIALS.slice(0, 30);
   global.ComputerCreate.SAMPLES = SAMPLES;
 })(window);

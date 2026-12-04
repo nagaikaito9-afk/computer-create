@@ -11,10 +11,55 @@
     constructor() {
       this.blocks = [];
       this.wires = []; // { id, fromBlockId, fromPin, toBlockId, toPin }
+      this.variables = new Map(); // varName -> { value, creatorBlockId }
       this.nextId = 1;
       this.tick = 0;
       this.soundEnabled = true;
       this.audioCtx = null;
+    }
+
+    ensureVariable(name, creatorBlockId) {
+      if (!name) return;
+      if (!this.variables.has(name)) {
+        this.variables.set(name, { value: 0, creatorBlockId });
+      } else {
+        const entry = this.variables.get(name);
+        if (!entry.creatorBlockId) entry.creatorBlockId = creatorBlockId;
+      }
+    }
+
+    hasVariable(name) {
+      return this.variables.has(name);
+    }
+
+    getVariableNames() {
+      return Array.from(this.variables.keys());
+    }
+
+    getVariableValue(name) {
+      const entry = this.variables.get(name);
+      return entry ? entry.value : 0;
+    }
+
+    setVariableValue(name, value) {
+      const entry = this.variables.get(name);
+      if (entry) {
+        entry.value = value;
+      }
+    }
+
+    deleteVariableByCreator(creatorBlockId, varName) {
+      if (varName && this.variables.has(varName)) {
+        const entry = this.variables.get(varName);
+        if (entry.creatorBlockId === creatorBlockId) {
+          this.variables.delete(varName);
+        }
+      }
+      Array.from(this.variables.entries()).forEach(([k, v]) => {
+        if (v.creatorBlockId === creatorBlockId) {
+          this.variables.delete(k);
+        }
+      });
     }
 
     clear() {
@@ -33,6 +78,7 @@
       }
       this.blocks = [];
       this.wires = [];
+      this.variables.clear();
       this.nextId = 1;
       this.tick = 0;
     }
@@ -70,6 +116,9 @@
     removeBlock(id) {
       const target = this.getBlock(id);
       if (target) {
+        if (target.type === 'var_create') {
+          this.deleteVariableByCreator(target.id, target.state && target.state.varName);
+        }
         const def = global.ComputerCreate.BLOCK_MAP[target.type];
         if (def && def.category === 'online') {
           const rid =
@@ -97,7 +146,7 @@
     }
 
     validateWireConnection(fromB, fromPin, toB, toPin) {
-      const passThrough = ['splitter', 'blocker', 'power_dist'];
+      const passThrough = ['buffer', 'blocker', 'var_ref'];
       const ft = fromB.type;
       const tt = toB.type;
 
@@ -244,6 +293,7 @@
         const ctx = {
           tick: this.tick,
           blockId: b.id,
+          sim: this,
           getSourceBlock: getSourceBlock,
           playBeep: () => this.playBeep()
         };

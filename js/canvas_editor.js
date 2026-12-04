@@ -705,8 +705,8 @@
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(cut ? '⛔ 遮断中' : '⚡ 通電中', cx + 4, cy + 1);
-      } else if (b.type === 'power_dist') {
-        const has = !!b.state.savedPower;
+      } else if (b.type === 'buffer') {
+        const has = !!b.state.savedVal;
         ctx.fillStyle = has ? '#69f0ae' : '#94a3b8';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
@@ -714,6 +714,30 @@
         ctx.fillStyle = '#7dd3fc';
         ctx.font = '9px sans-serif';
         ctx.fillText('クリックで解除', cx + 2, cy + 12);
+      } else if (b.type === 'var_create') {
+        ctx.fillStyle = b.state.active ? '#f472b6' : '#94a3b8';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.varName ? `$${b.state.varName.slice(0, 8)}` : '(未設定)', cx + 6, cy - 6);
+        ctx.fillStyle = b.state.active ? '#69f0ae' : '#64748b';
+        ctx.font = '9px sans-serif';
+        ctx.fillText(b.state.active ? '作成済' : '電源/名前待ち', cx + 6, cy + 11);
+      } else if (b.type === 'var_ref') {
+        ctx.fillStyle = b.state.exists ? '#f472b6' : '#94a3b8';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.varName ? `$${b.state.varName.slice(0, 8)}` : '未選択', cx - 4, cy - 7);
+        ctx.fillStyle = b.state.exists ? '#fde047' : '#64748b';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(String(b.state.preview || '0').slice(0, 10), cx - 4, cy + 11);
+      } else if (b.type === 'var_set') {
+        ctx.fillStyle = b.state.targetName ? '#f472b6' : '#94a3b8';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.targetName ? `→$${b.state.targetName.slice(0, 7)}` : '変数未接続', cx + 4, cy - 6);
+        ctx.fillStyle = b.state.updated ? '#69f0ae' : '#64748b';
+        ctx.font = '9px sans-serif';
+        ctx.fillText(b.state.updated ? '書込済' : '待機', cx + 4, cy + 12);
       } else if (b.type === 'loop_block') {
         ctx.fillStyle = b.state.running ? '#69f0ae' : '#94a3b8';
         ctx.font = 'bold 11px sans-serif';
