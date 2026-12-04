@@ -65,8 +65,13 @@
       this.activePadControl = null; // { block, dir }
       this.animPhase = 0;
       this.imageCache = new Map();
+      this.theme = 'dark'; // 'dark' | 'light' | 'cyber'
 
       this._bindEvents();
+    }
+
+    setTheme(themeName) {
+      this.theme = themeName || 'dark';
     }
 
     resize() {
@@ -438,8 +443,13 @@
       const h = this.canvas.height;
       this.animPhase = (this.animPhase + 0.6) % 24;
 
-      // 背景
-      ctx.fillStyle = '#0f131c';
+      // 3種背景テーマカラー
+      const bgMap = {
+        dark: '#0f131c',
+        light: '#e9eff7',
+        cyber: '#061510'
+      };
+      ctx.fillStyle = bgMap[this.theme] || bgMap.dark;
       ctx.fillRect(0, 0, w, h);
 
       // グリッド描画
@@ -481,7 +491,12 @@
       const offsetX = ((this.camX % step) + step) % step;
       const offsetY = ((this.camY % step) + step) % step;
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      const gridMap = {
+        dark: 'rgba(255, 255, 255, 0.045)',
+        light: 'rgba(15, 23, 42, 0.08)',
+        cyber: 'rgba(16, 185, 129, 0.11)'
+      };
+      ctx.strokeStyle = gridMap[this.theme] || gridMap.dark;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = offsetX; x < w; x += step) {
@@ -759,6 +774,51 @@
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`→ ${b.state.selected || 'A'}`, cx + 2, cy + 1);
+      } else if (b.type === 'repeat_n') {
+        ctx.fillStyle = b.state.finished ? '#69f0ae' : '#ffd54f';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${b.state.current || 0} / ${b.state.target || 5}`, cx + 4, cy - 6);
+        ctx.fillStyle = b.state.finished ? '#69f0ae' : '#94a3b8';
+        ctx.font = '9px sans-serif';
+        ctx.fillText(b.state.finished ? '完了' : '繰り返し', cx + 4, cy + 12);
+      } else if (b.type === 'branch_if') {
+        ctx.fillStyle = b.state.branch === 'A' ? '#69f0ae' : '#ffb74d';
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`→ ${b.state.branch || 'B'}`, cx + 2, cy + 1);
+      } else if (b.type === 'timer_block') {
+        const el = (b.state.elapsedSec || 0).toFixed(1);
+        const tg = (b.state.targetSec || 3).toFixed(1);
+        ctx.fillStyle = b.state.done ? '#69f0ae' : '#7dd3fc';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${el}s / ${tg}s`, cx + 4, cy - 8);
+        const barW = 62;
+        const pct = Math.min(1, (b.state.elapsedSec || 0) / Math.max(0.1, b.state.targetSec || 3));
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(cx - barW / 2 + 4, cy + 4, barW, 7);
+        ctx.fillStyle = b.state.done ? '#00e676' : '#38bdf8';
+        ctx.fillRect(cx - barW / 2 + 4, cy + 4, barW * pct, 7);
+      } else if (b.type === 'list_block') {
+        const len = Array.isArray(b.state.items) ? b.state.items.length : 0;
+        ctx.fillStyle = '#f472b6';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`[${b.state.curIdx || 0}] (${len}件)`, cx + 6, cy - 10);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(String(b.state.preview || '空').slice(0, 10), cx + 6, cy + 10);
+      } else if (b.type === 'image_val') {
+        ctx.fillStyle = b.state.imageDataUrl ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.imageDataUrl ? `🖼️ ${String(b.state.imageName || 'IMG').slice(0, 7)}` : '🖼️ 未選択', cx - 4, cy + 1);
+      } else if (b.type === 'num_to_text') {
+        ctx.fillStyle = '#a7f3d0';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`"${String(b.state.text ?? '0').slice(0, 8)}"`, cx + 2, cy + 1);
       } else if (b.type === 'ctrl_pad') {
         this._drawCtrlPad(ctx, b);
       } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
@@ -813,10 +873,10 @@
         ctx.textAlign = 'center';
         ctx.fillText(b.state.pattern || 'horizontal', cx, cy + 12);
       } else if (b.type === 'scr_image') {
-        ctx.fillStyle = b.state.imageDataUrl ? '#69f0ae' : '#90a4ae';
+        ctx.fillStyle = b.state.hasImage ? '#69f0ae' : '#90a4ae';
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(b.state.imageDataUrl ? '🖼️ 読込済' : '🖼️ 未選択', cx, cy + 1);
+        ctx.fillText(b.state.hasImage ? '🖼️ 接続済' : '🖼️ 未接続', cx + 4, cy + 1);
       } else if (b.type === 'scr_display') {
         this._drawScreenMonitor(ctx, b);
       } else if (b.type === 'net_connect') {

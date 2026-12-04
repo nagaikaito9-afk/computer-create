@@ -168,16 +168,40 @@
       short: 'STR',
       category: 'input',
       color: '#f57f17',
-      width: 132,
-      height: 70,
-      inputs: [{ id: 'pwr', label: '電気' }],
+      width: 138,
+      height: 80,
+      inputs: [
+        { id: 'pwr', label: '電気' },
+        { id: 'inTxt', label: '変換入力' }
+      ],
       outputs: [{ id: 'out', label: '文字' }],
-      description: '数値ブロックの文章版。電源などの電気を接続すると設定した文章(最大50文字)を出力。テキスト画面やオンラインシリーズに接続可能。',
+      description: '数値ブロックの文章版。電源などの電気を接続すると文章(最大50文字)を出力。「数値→文字変換」を変換入力へ繋ぐと数値が文字へ移行される。',
       initState: () => ({ text: 'HELLO', powered: false }),
       evaluate: (inp, st) => {
-        st.powered = !!inp.pwr;
+        const hasExt = inp.inTxt && typeof inp.inTxt === 'object' && inp.inTxt.__kind === 'text';
+        if (hasExt) {
+          st.text = String(inp.inTxt.text || '').slice(0, 50);
+        }
+        st.powered = !!inp.pwr || hasExt;
         if (!st.powered) return { out: 0 };
         return { out: { __kind: 'text', text: String(st.text || '').slice(0, 50) } };
+      }
+    },
+    {
+      type: 'image_val',
+      name: '画像',
+      short: 'PIC',
+      category: 'input',
+      color: '#d84315',
+      width: 126,
+      height: 74,
+      inputs: [],
+      outputs: [{ id: 'img', label: '画像' }],
+      description: '右下設定で画像を読み込み、画面画像・画面背景・オンラインブロック送信などへ接続して使用する。',
+      initState: () => ({ imageDataUrl: '', imageName: '未選択' }),
+      evaluate: (inp, st) => {
+        if (!st.imageDataUrl) return { img: 0 };
+        return { img: { __kind: 'image', dataUrl: st.imageDataUrl, name: st.imageName || 'image' } };
       }
     },
     {
@@ -1052,53 +1076,153 @@
       short: 'LOOP',
       category: 'routing',
       color: '#00695c',
-      width: 146,
-      height: 86,
+      width: 138,
+      height: 76,
       inputs: [
-        { id: 'pwr', label: '電源' },
-        { id: 'finish', label: 'フィニッシュ' }
+        { id: 'pwr', label: '電源' }
       ],
       outputs: [
         { id: 'start', label: 'スタート' }
       ],
-      description: '電源につながれている限りループを実行。スタートピンにループしたい回路の先頭、フィニッシュピンに回路の終わりをつなぐ。',
-      initState: () => ({ running: false, phase: 'idle', waitTicks: 0, loops: 0, prevFinish: 0 }),
+      description: '電源につながれている限り、スタートピンへ繰り返しパルスを送り続けるループブロック。',
+      initState: () => ({ running: false, phase: 'idle', waitTicks: 0, loops: 0 }),
       evaluate: (inp, st) => {
         if (!inp.pwr) {
           st.running = false;
           st.phase = 'idle';
           st.waitTicks = 0;
-          st.prevFinish = 0;
           return { start: 0 };
         }
-
         st.running = true;
-        const fin = inp.finish ? 1 : 0;
-
         if (st.phase === 'idle') {
           st.phase = 'pulse';
           st.loops += 1;
-          st.prevFinish = fin;
           return { start: 1 };
         }
-
         if (st.phase === 'pulse') {
           st.phase = 'wait';
           st.waitTicks = 0;
-          st.prevFinish = fin;
           return { start: 0 };
         }
-
-        // wait: フィニッシュが1になった（または一定ティック経過で自動次周回）ら再びスタートパルス
         st.waitTicks += 1;
-        const finishTriggered = (fin && !st.prevFinish) || (fin && st.waitTicks >= 4);
-        st.prevFinish = fin;
-        if (finishTriggered || st.waitTicks >= 12) {
+        if (st.waitTicks >= 6) {
           st.phase = 'pulse';
           st.loops += 1;
           return { start: 1 };
         }
         return { start: 0 };
+      }
+    },
+    {
+      type: 'repeat_n',
+      name: '繰り返し回数指定',
+      short: 'REP',
+      category: 'routing',
+      color: '#00796b',
+      width: 148,
+      height: 92,
+      inputs: [
+        { id: 'pwr', label: '開始' },
+        { id: 'countNum', label: '回数' }
+      ],
+      outputs: [
+        { id: 'step', label: '実行' },
+        { id: 'done', label: '完了' }
+      ],
+      description: '指定した回数（回数ピンに数値ブロック接続、未接続は5回）だけ実行パルスを出し、終わると完了=1になる。',
+      initState: () => ({ target: 5, current: 0, phase: 'idle', waitTicks: 0, finished: false }),
+      evaluate: (inp, st) => {
+        const extCnt = (inp.countNum && typeof inp.countNum === 'object' && inp.countNum.__kind === 'num')
+          ? Math.max(1, Math.min(999, Math.floor(inp.countNum.value)))
+          : 5;
+        st.target = extCnt;
+        if (!inp.pwr) {
+          st.current = 0;
+          st.phase = 'idle';
+          st.waitTicks = 0;
+          st.finished = false;
+          return { step: 0, done: 0 };
+        }
+        if (st.finished) {
+          return { step: 0, done: 1 };
+        }
+        if (st.phase === 'idle' || (st.phase === 'wait' && st.waitTicks >= 4)) {
+          if (st.current >= st.target) {
+            st.finished = true;
+            return { step: 0, done: 1 };
+          }
+          st.current += 1;
+          st.phase = 'pulse';
+          st.waitTicks = 0;
+          return { step: 1, done: 0 };
+        }
+        if (st.phase === 'pulse') {
+          st.phase = 'wait';
+          st.waitTicks = 0;
+          return { step: 0, done: 0 };
+        }
+        st.waitTicks += 1;
+        return { step: 0, done: 0 };
+      }
+    },
+    {
+      type: 'branch_if',
+      name: '条件分岐',
+      short: 'IF',
+      category: 'routing',
+      color: '#00838f',
+      width: 132,
+      height: 86,
+      inputs: [
+        { id: 'sig', label: '信号' },
+        { id: 'cond', label: '条件' }
+      ],
+      outputs: [
+        { id: 'outA', label: 'A(ON)' },
+        { id: 'outB', label: 'B(OFF)' }
+      ],
+      description: '条件がONならA、OFFならBへ入力信号（電気・数値・文字・色・画像・画面）を流す。',
+      initState: () => ({ branch: 'B' }),
+      evaluate: (inp, st) => {
+        const on = !!inp.cond;
+        st.branch = on ? 'A' : 'B';
+        const v = inp.sig || 0;
+        return on ? { outA: v, outB: 0 } : { outA: 0, outB: v };
+      }
+    },
+    {
+      type: 'timer_block',
+      name: 'タイマー',
+      short: 'TMR',
+      category: 'routing',
+      color: '#0277bd',
+      width: 144,
+      height: 88,
+      inputs: [
+        { id: 'pwr', label: '開始' },
+        { id: 'secNum', label: '秒数' }
+      ],
+      outputs: [
+        { id: 'out', label: '完了ON' }
+      ],
+      description: '開始がONになってから指定秒数（数値ブロック接続、未接続は3秒）が経過すると出力をONにする。',
+      initState: () => ({ targetSec: 3, elapsedSec: 0, startTime: 0, done: false }),
+      evaluate: (inp, st) => {
+        const sec = (inp.secNum && typeof inp.secNum === 'object' && inp.secNum.__kind === 'num')
+          ? Math.max(0.5, Math.min(300, Number(inp.secNum.value) || 3))
+          : 3;
+        st.targetSec = sec;
+        if (!inp.pwr) {
+          st.startTime = 0;
+          st.elapsedSec = 0;
+          st.done = false;
+          return { out: 0 };
+        }
+        const now = Date.now();
+        if (!st.startTime) st.startTime = now;
+        st.elapsedSec = Math.min(sec, (now - st.startTime) / 1000);
+        st.done = st.elapsedSec >= sec;
+        return { out: st.done ? 1 : 0 };
       }
     },
 
@@ -1316,6 +1440,26 @@
       evaluate: () => ({})
     },
     {
+      type: 'num_to_text',
+      name: '数値→文字変換',
+      short: 'N→T',
+      category: 'output',
+      color: '#2e7d32',
+      width: 142,
+      height: 68,
+      inputs: [{ id: 'num', label: '数値' }],
+      outputs: [{ id: 'txt', label: '文字' }],
+      description: '入力ピンに数値系ブロック、出力ピンを「文字」ブロック（またはテキスト画面等）に接続し、数値を文字へ移行する。',
+      initState: () => ({ text: '0' }),
+      evaluate: (inp, st) => {
+        const val = (inp.num && typeof inp.num === 'object' && inp.num.__kind === 'num')
+          ? inp.num.value
+          : (inp.num ? 1 : 0);
+        st.text = String(val);
+        return { txt: { __kind: 'text', text: st.text } };
+      }
+    },
+    {
       type: 'buzzer',
       name: 'ブザー',
       short: 'BEEP',
@@ -1364,27 +1508,33 @@
       short: 'BG',
       category: 'screen',
       color: '#e64a19',
-      width: 128,
-      height: 76,
+      width: 132,
+      height: 82,
       inputs: [
         { id: 'in', label: '準備' },
-        { id: 'col', label: '色' }
+        { id: 'col', label: '色/画像' }
       ],
       outputs: [{ id: 'out', label: '背景' }],
-      description: '画面準備ブロックに接続。「色ブロック」を色ピンへ接続して背景の色を設定する。',
-      initState: () => ({ bgColor: '#1e293b', effColor: '#1e293b' }),
+      description: '画面準備に接続。「色」または「画像」ブロックを接続して背景を設定。そのまま画面完成にも接続可能。',
+      initState: () => ({ bgColor: '#1e293b', effColor: '#1e293b', hasBgImage: false }),
       evaluate: (inp, st) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const extImg = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'image') ? inp.col.dataUrl : null;
         const activeColor = extCol || st.bgColor || '#1e293b';
         st.effColor = activeColor;
+        st.hasBgImage = !!extImg;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
+        const layers = inp.in.layers.slice();
+        if (extImg) {
+          layers.push({ kind: 'image', dataUrl: extImg });
+        }
         return {
           out: {
             __kind: 'screen',
             ready: true,
             bgColor: activeColor,
             res: inp.in.res,
-            layers: inp.in.layers.slice()
+            layers: layers
           }
         };
       }
@@ -1595,21 +1745,27 @@
     },
     {
       type: 'scr_image',
-      name: '画像ブロック',
-      short: 'IMG',
+      name: '画面画像',
+      short: 'S-IMG',
       category: 'screen',
       color: '#bf360c',
-      width: 132,
-      height: 76,
-      inputs: [{ id: 'in', label: '準備' }],
-      outputs: [{ id: 'out', label: '画像' }],
-      description: '画面準備ブロックに接続し画像を読み込む（左下パネルから画像ファイルを選択）。',
-      initState: () => ({ imageDataUrl: '', imageName: '未選択' }),
+      width: 136,
+      height: 84,
+      inputs: [
+        { id: 'in', label: '準備' },
+        { id: 'img', label: '画像' }
+      ],
+      outputs: [{ id: 'out', label: '画面' }],
+      description: '画面準備ブロックに接続し、「画像」ブロックを画像ピンへ繋いで表示する。',
+      initState: () => ({ hasImage: false, imageName: '未接続' }),
       evaluate: (inp, st) => {
+        const extImg = (inp.img && typeof inp.img === 'object' && inp.img.__kind === 'image') ? inp.img : null;
+        st.hasImage = !!(extImg && extImg.dataUrl);
+        st.imageName = extImg ? (extImg.name || 'image') : '未接続';
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         const layers = inp.in.layers.slice();
-        if (st.imageDataUrl) {
-          layers.push({ kind: 'image', dataUrl: st.imageDataUrl });
+        if (st.hasImage) {
+          layers.push({ kind: 'image', dataUrl: extImg.dataUrl });
         }
         return {
           out: {
@@ -1637,7 +1793,7 @@
         { id: 'in4', label: '入力4' }
       ],
       outputs: [{ id: 'out', label: '完成' }],
-      description: '画面文字表示・画面操作・画面移動・画像ブロックを接続し、画面の動きを1つにまとめる。',
+      description: '画面背景・画面文字表示・画面操作・画面移動・画面画像ブロックを接続し、画面を1つにまとめる。',
       evaluate: (inp) => {
         const list = [inp.in1, inp.in2, inp.in3, inp.in4].filter(
           (v) => v && typeof v === 'object' && v.__kind === 'screen' && v.ready
@@ -1799,6 +1955,54 @@
         }
         st.updated = false;
         return { done: 0 };
+      }
+    },
+
+    {
+      type: 'list_block',
+      name: '配列・リスト',
+      short: 'LIST',
+      category: 'variable',
+      color: '#9d174d',
+      width: 158,
+      height: 122,
+      inputs: [
+        { id: 'addVal', label: '追加値' },
+        { id: 'addTrig', label: '追加' },
+        { id: 'idxNum', label: '番号' },
+        { id: 'clr', label: '消去' }
+      ],
+      outputs: [
+        { id: 'item', label: '要素' },
+        { id: 'len', label: '個数' }
+      ],
+      description: '複数の数値や文字をまとめて保存し、「番号」ピン(0〜)で指定した要素を「要素」ピンから取り出す。',
+      initState: () => ({ items: [], prevAdd: 0, curIdx: 0, preview: '空' }),
+      evaluate: (inp, st) => {
+        if (inp.clr) {
+          st.items = [];
+        }
+        const addTrig = inp.addTrig ? 1 : 0;
+        if (addTrig && !st.prevAdd && inp.addVal !== undefined && inp.addVal !== null && inp.addVal !== 0) {
+          if (st.items.length < 32) {
+            st.items.push(inp.addVal);
+          }
+        }
+        st.prevAdd = addTrig;
+
+        const idx = (inp.idxNum && typeof inp.idxNum === 'object' && inp.idxNum.__kind === 'num')
+          ? Math.max(0, Math.floor(inp.idxNum.value))
+          : 0;
+        st.curIdx = idx;
+        const elem = idx < st.items.length ? st.items[idx] : 0;
+        if (elem && typeof elem === 'object' && elem.__kind === 'num') st.preview = String(elem.value);
+        else if (elem && typeof elem === 'object' && elem.__kind === 'text') st.preview = `"${String(elem.text).slice(0, 7)}"`;
+        else st.preview = st.items.length === 0 ? '空' : String(elem);
+
+        return {
+          item: elem,
+          len: { __kind: 'num', value: st.items.length }
+        };
       }
     },
 
@@ -1991,6 +2195,7 @@
         else if (srcBlk.type === 'number_val') { summary = `値: ${s.value ?? 0}`; active = true; }
         else if (srcBlk.type === 'text_val') { summary = s.powered ? (s.text || '') : 'OFF'; active = !!s.powered; }
         else if (srcBlk.type === 'color_val') { summary = s.color || '#38bdf8'; active = true; }
+        else if (srcBlk.type === 'image_val') { summary = s.imageDataUrl ? `🖼️ ${String(s.imageName || 'IMG').slice(0, 8)}` : '🖼️ 未選択'; active = !!s.imageDataUrl; }
         else if (srcBlk.type === 'var_ref') { summary = `$${s.varName || '?'}=${s.preview || '0'}`; active = !!s.exists; }
         else if (srcBlk.type === 'ctrl_pad') { summary = `PAD:${s.value ?? 0}`; active = !!(s.up || s.down || s.left || s.right); }
         else if (srcBlk.type === 'loop_block') { summary = s.running ? `LOOP #${s.loops || 0}` : '停止'; active = !!s.running; }

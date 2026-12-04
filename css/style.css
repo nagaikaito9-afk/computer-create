@@ -12,6 +12,99 @@
   --danger: #ef4444;
 }
 
+/* ライトテーマ */
+body[data-theme="light"] {
+  --bg: #e9eff7;
+  --surface: #ffffff;
+  --card: #f1f5f9;
+  --card-hover: #e2e8f0;
+  --border: #cbd5e1;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #0284c7;
+  --primary: #0369a1;
+}
+
+body[data-theme="light"] .palette,
+body[data-theme="light"] .palette-head {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+body[data-theme="light"] .palette-title,
+body[data-theme="light"] .block-item-name {
+  color: #0f172a;
+}
+
+body[data-theme="light"] .block-item {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+body[data-theme="light"] .cat-pill,
+body[data-theme="light"] .search-input,
+body[data-theme="light"] .select-input,
+body[data-theme="light"] .btn-secondary {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+body[data-theme="light"] .inspector-floating,
+body[data-theme="light"] .tutorial-panel,
+body[data-theme="light"] .bottom-hint {
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+}
+
+body[data-theme="light"] .inspector-body,
+body[data-theme="light"] .tut-summary {
+  color: #334155;
+}
+
+body[data-theme="light"] .ctrl-row {
+  color: #0f172a;
+}
+
+body[data-theme="light"] .ctrl-row input[type="text"],
+body[data-theme="light"] .ctrl-row input[type="number"],
+body[data-theme="light"] .ctrl-row select {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+/* サイバーテーマ */
+body[data-theme="cyber"] {
+  --bg: #061510;
+  --surface: #0b2018;
+  --card: #102c22;
+  --card-hover: #173c2e;
+  --border: #1e4d3b;
+  --text: #ecfdf5;
+  --muted: #6ee7b7;
+  --accent: #10b981;
+  --primary: #059669;
+}
+
+body[data-theme="cyber"] .palette,
+body[data-theme="cyber"] .palette-head {
+  background: #081a14;
+  border-color: #1e4d3b;
+}
+
+body[data-theme="cyber"] .block-item {
+  background: linear-gradient(155deg, #0f2b21, #0a1f18);
+  border-color: #1e4d3b;
+}
+
+body[data-theme="cyber"] .inspector-floating,
+body[data-theme="cyber"] .tutorial-panel {
+  background: rgba(8, 26, 20, 0.95);
+  border-color: #10b981;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;

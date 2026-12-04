@@ -548,8 +548,8 @@
     {
       id: 25,
       title: '実践20：ループブロックで繰り返し処理を作ろう',
-      summary: '「ループ」は電源につながれている間、スタート→回路→フィニッシュの順で繰り返し実行します！電源→ループ→カウントをつないで自動でカウントアップさせましょう。',
-      hint: '電源→ループ(電源)、ループ(スタート)→カウント(CLK)＆ループ(フィニッシュ)へつなぐと繰り返し動きます。',
+      summary: '「ループ」は電源につながれている間、スタートピンへ繰り返しパルスを送り続けます！電源→ループ→カウントをつないで自動でカウントアップさせましょう。',
+      hint: '電源→ループ(電源)、ループ(スタート)→カウント(CLK)へつなぐだけで繰り返し動きます。回数指定したいときは「繰り返し回数指定」ブロックも便利です！',
       check: (sim) => {
         const lp = sim.blocks.some((b) => b.type === 'loop_block' && b.state.loops >= 2);
         const cnt = sim.blocks.some((b) => b.type === 'counter_dec' && b.state.count >= 2);
@@ -563,8 +563,7 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_3', toPin: 'clk' },
-          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_2', toPin: 'finish' }
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_3', toPin: 'clk' }
         ]
       }
     },
@@ -652,8 +651,8 @@
     },
     {
       id: 30,
-      title: '実践25：コンピュータークリエイト 2.6 マスター！（最終ページ）',
-      summary: '全30ページ完走おめでとうございます！論理ゲート・四則演算・数値比較・値切替・バッファ/分岐・ループ・操作・変数・画面・オンラインの全72種ブロックを組み合わせて、あなただけのコンピューターを作りましょう！',
+      title: '実践25：コンピュータークリエイト 2.7 マスター！（最終ページ）',
+      summary: '全30ページ完走おめでとうございます！全78種ブロック（繰り返し回数指定・条件分岐・タイマー・配列/リスト・画像・数値→文字変換を含む）と3種テーマカラーを使って自由にコンピューターを制作しましょう！',
       hint: 'チュートリアルは全30ページ固定です。いつでも「🎓 チュートリアル」ボタンから復習できます。',
       check: () => false,
       solution: null
@@ -774,7 +773,6 @@
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_5', toPin: 'clk' },
-          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_2', toPin: 'finish' },
           { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'rst' },
           { fromBlockId: 'b_5', fromPin: 'b0', toBlockId: 'b_6', toPin: 'b0' },
           { fromBlockId: 'b_5', fromPin: 'b1', toBlockId: 'b_6', toPin: 'b1' },

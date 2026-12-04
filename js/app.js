@@ -16,6 +16,7 @@
     const btnPlayPause = document.getElementById('btnPlayPause');
     const btnStep = document.getElementById('btnStep');
     const selectSpeed = document.getElementById('selectSpeed');
+    const selectTheme = document.getElementById('selectTheme');
     const btnTutorial = document.getElementById('btnTutorial');
     const btnSamples = document.getElementById('btnSamples');
     const btnSave = document.getElementById('btnSave');
@@ -315,11 +316,11 @@
         });
         sel.addEventListener('change', () => { blk.state.pattern = sel.value; });
         addRow('移動パターン:', sel);
-      } else if (blk.type === 'scr_image') {
+      } else if (blk.type === 'image_val') {
         const fileInp = document.createElement('input');
         fileInp.type = 'file';
         fileInp.accept = 'image/*';
-        fileInp.style.width = '145px';
+        fileInp.style.width = '155px';
         fileInp.style.fontSize = '0.72rem';
         fileInp.addEventListener('change', () => {
           const file = fileInp.files && fileInp.files[0];
@@ -568,6 +569,25 @@
     selectSpeed.addEventListener('change', () => {
       simIntervalMs = parseInt(selectSpeed.value, 10) || 70;
     });
+
+    // 3種背景テーマカラー切替（ダーク・ライト・サイバー）
+    const THEME_KEY = 'computer_create_theme_v1';
+    function applyTheme(themeName) {
+      const valid = ['dark', 'light', 'cyber'].includes(themeName) ? themeName : 'dark';
+      document.body.setAttribute('data-theme', valid);
+      editor.setTheme(valid);
+      if (selectTheme) selectTheme.value = valid;
+      try { localStorage.setItem(THEME_KEY, valid); } catch (e) {}
+    }
+    if (selectTheme) {
+      selectTheme.addEventListener('change', () => {
+        applyTheme(selectTheme.value);
+        showToast(`テーマを「${selectTheme.options[selectTheme.selectedIndex].text}」に変更しました`);
+      });
+    }
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
+    applyTheme(savedTheme);
 
     btnResetView.addEventListener('click', () => {
       editor.resetCamera();

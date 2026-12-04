@@ -146,7 +146,7 @@
     }
 
     validateWireConnection(fromB, fromPin, toB, toPin) {
-      const passThrough = ['buffer', 'blocker', 'var_ref', 'selector_val', 'net_recv'];
+      const passThrough = ['buffer', 'blocker', 'var_ref', 'selector_val', 'branch_if', 'net_recv'];
       const ft = fromB.type;
       const tt = toB.type;
 
@@ -181,9 +181,9 @@
         return { ok: false, reason: '画像ブロックは「画面準備」に接続してください' };
       }
       if (tt === 'scr_compose') {
-        const allowed = ['scr_text', 'scr_ctrl', 'scr_move', 'scr_image', 'splitter', 'blocker'];
+        const allowed = ['scr_bg', 'scr_text', 'scr_ctrl', 'scr_move', 'scr_image', 'buffer', 'blocker', 'selector_val', 'branch_if', 'var_ref', 'net_recv'];
         if (!allowed.includes(ft)) {
-          return { ok: false, reason: '画面完成ブロックには文字表示・操作・移動・画像ブロックを接続してください' };
+          return { ok: false, reason: '画面完成ブロックには画面背景・文字表示・操作・移動・画面画像ブロックを接続してください' };
         }
       }
       if (tt === 'scr_display' && toPin === 'in' && ft !== 'scr_compose' && !passThrough.includes(ft)) {
