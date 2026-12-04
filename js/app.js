@@ -15,8 +15,11 @@
     // DOM参照
     const btnPlayPause = document.getElementById('btnPlayPause');
     const btnStep = document.getElementById('btnStep');
+    const btnUndo = document.getElementById('btnUndo');
     const selectSpeed = document.getElementById('selectSpeed');
     const selectTheme = document.getElementById('selectTheme');
+    const selectRightClickMode = document.getElementById('selectRightClickMode');
+    const chkLockTransparent = document.getElementById('chkLockTransparent');
     const btnTutorial = document.getElementById('btnTutorial');
     const btnSamples = document.getElementById('btnSamples');
     const btnSave = document.getElementById('btnSave');
@@ -62,9 +65,53 @@
       if (e.key === 'Escape') hideContextMenu();
     });
 
+    // Ctrl+Z 最大5回までのUndo履歴スタック
+    const MAX_UNDO = 5;
+    const undoStack = [];
+
+    function pushUndoSnapshot() {
+      const snap = {
+        circuit: sim.serialize(),
+        lockZones: JSON.parse(JSON.stringify(editor.lockZones || []))
+      };
+      undoStack.push(snap);
+      if (undoStack.length > MAX_UNDO) {
+        undoStack.shift();
+      }
+    }
+
+    function performUndo() {
+      if (undoStack.length === 0) {
+        showToast('これ以上戻せません（最大5回まで）');
+        return;
+      }
+      const prev = undoStack.pop();
+      sim.deserialize(prev.circuit);
+      editor.lockZones = Array.isArray(prev.lockZones) ? prev.lockZones : [];
+      editor.selectedBlockId = null;
+      editor.selectedBlockIds.clear();
+      editor.selectedWireId = null;
+      inspectorControls.innerHTML = '';
+      updateStatusCounts();
+      showToast(`↩️ 1つ戻しました（残り${undoStack.length}回）`);
+    }
+
+    if (btnUndo) {
+      btnUndo.addEventListener('click', performUndo);
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        performUndo();
+      }
+    });
+
     ctxDuplicate.addEventListener('click', () => {
       if (ctxTarget) {
         if (Array.isArray(ctxTarget.blocks) && ctxTarget.blocks.length > 1) {
+          pushUndoSnapshot();
           const ids = ctxTarget.blocks.map((b) => b.id);
           const copies = sim.duplicateBlocks(ids);
           editor.selectedBlockIds.clear();
@@ -73,6 +120,7 @@
           updateStatusCounts();
           showToast(`${copies.length}個のブロックをまとめて複製しました`);
         } else if (ctxTarget.block) {
+          pushUndoSnapshot();
           const copy = sim.duplicateBlock(ctxTarget.block.id);
           if (copy) {
             editor.selectedBlockIds.clear();
@@ -89,7 +137,12 @@
 
     ctxDelete.addEventListener('click', () => {
       if (ctxTarget) {
-        if (Array.isArray(ctxTarget.blocks) && ctxTarget.blocks.length > 1) {
+        if (ctxTarget.lockZone) {
+          pushUndoSnapshot();
+          editor.removeLockZone(ctxTarget.lockZone.id);
+          showToast('🔓 ロック枠を解除しました');
+        } else if (Array.isArray(ctxTarget.blocks) && ctxTarget.blocks.length > 1) {
+          pushUndoSnapshot();
           const count = ctxTarget.blocks.length;
           ctxTarget.blocks.forEach((b) => sim.removeBlock(b.id));
           editor.selectedBlockIds.clear();
@@ -98,6 +151,7 @@
           updateStatusCounts();
           showToast(`${count}個のブロックをまとめて削除しました`);
         } else if (ctxTarget.block) {
+          pushUndoSnapshot();
           sim.removeBlock(ctxTarget.block.id);
           editor.selectedBlockIds.delete(ctxTarget.block.id);
           if (editor.selectedBlockId === ctxTarget.block.id) editor.selectedBlockId = null;
@@ -105,6 +159,7 @@
           updateStatusCounts();
           showToast('ブロックを削除しました');
         } else if (ctxTarget.wire) {
+          pushUndoSnapshot();
           sim.removeWire(ctxTarget.wire.id);
           if (editor.selectedWireId === ctxTarget.wire.id) editor.selectedWireId = null;
           updateStatusCounts();
@@ -209,6 +264,11 @@
 
       if (insideCanvas) {
         const w = editor.screenToWorld(clientX - rect.left, clientY - rect.top);
+        if (editor.isPointLocked(w.x, w.y)) {
+          showToast('🔒 ロック枠内にはブロックを配置できません');
+          return;
+        }
+        pushUndoSnapshot();
         const x = Math.round((w.x - drag.def.width / 2) / 10) * 10;
         const y = Math.round((w.y - drag.def.height / 2) / 10) * 10;
         const added = sim.addBlock(drag.def.type, x, y);
@@ -266,6 +326,9 @@
     });
 
     const editor = new CC.CircuitCanvasEditor(canvas, sim, {
+      onBeforeAction: () => {
+        pushUndoSnapshot();
+      },
       onCircuitChange: (msg) => {
         updateStatusCounts();
         if (msg) showToast(msg);
@@ -278,7 +341,16 @@
         const def = CC.BLOCK_MAP[blk.type];
         showInspector(def, blk);
       },
-      onContextMenu: ({ clientX, clientY, blocks, block, wire }) => {
+      onContextMenu: ({ clientX, clientY, blocks, block, wire, lockZone }) => {
+        if (lockZone) {
+          ctxTarget = { lockZone };
+          ctxDuplicate.style.display = 'none';
+          ctxDelete.textContent = '🔓 ロック枠を解除';
+          contextMenu.style.left = `${Math.min(window.innerWidth - 175, clientX)}px`;
+          contextMenu.style.top = `${Math.min(window.innerHeight - 95, clientY)}px`;
+          contextMenu.classList.remove('hidden');
+          return;
+        }
         const isMulti = Array.isArray(blocks) && blocks.length > 1;
         if (!isMulti && !block && !wire) {
           hideContextMenu();
@@ -637,6 +709,19 @@
     try { savedTheme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
     applyTheme(savedTheme);
 
+    if (selectRightClickMode) {
+      selectRightClickMode.addEventListener('change', () => {
+        editor.setRightClickMode(selectRightClickMode.value);
+        showToast(selectRightClickMode.value === 'lock' ? '🔒 右クリック設定：ロック枠モード' : '🖱️ 右クリック設定：範囲選択モード');
+      });
+    }
+    if (chkLockTransparent) {
+      chkLockTransparent.addEventListener('change', () => {
+        editor.setLockTransparent(chkLockTransparent.checked);
+        showToast(chkLockTransparent.checked ? '👁️ ロック枠：中が透けて見えます（操作不可）' : '🙈 ロック枠：中を隠します（操作不可）');
+      });
+    }
+
     btnResetView.addEventListener('click', () => {
       editor.resetCamera();
       showToast('視点をリセットしました');
@@ -644,7 +729,9 @@
 
     btnSave.addEventListener('click', () => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sim.serialize()));
+        const payload = sim.serialize();
+        payload.lockZones = editor.lockZones || [];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
         showToast('💾 現在の回路をローカルに保存しました');
       } catch (e) {
         showToast('保存に失敗しました');
@@ -658,7 +745,10 @@
           showToast('保存された回路データがありません');
           return;
         }
-        sim.deserialize(JSON.parse(raw));
+        pushUndoSnapshot();
+        const parsed = JSON.parse(raw);
+        sim.deserialize(parsed);
+        editor.lockZones = Array.isArray(parsed.lockZones) ? parsed.lockZones : [];
         editor.resetCamera();
         updateStatusCounts();
         showToast('📂 保存していた回路を読み込みました');
@@ -669,8 +759,11 @@
 
     btnClear.addEventListener('click', () => {
       openConfirm('ボードを全消去', '配置したすべてのブロックと電線を消去しますか？', () => {
+        pushUndoSnapshot();
         sim.clear();
+        editor.lockZones = [];
         editor.selectedBlockId = null;
+        editor.selectedBlockIds.clear();
         editor.selectedWireId = null;
         updateStatusCounts();
         showToast('ボードをクリアしました');

@@ -76,11 +76,55 @@
       this.imageCache = new Map();
       this.theme = 'dark'; // 'dark' | 'light' | 'cyber'
 
+      // 右クリック設定（範囲選択 / ロック枠）＆ロック枠リスト
+      this.rightClickMode = 'select'; // 'select' | 'lock'
+      this.lockTransparent = false;
+      this.lockZones = []; // { id, x, y, w, h }
+      this.nextLockId = 1;
+
       this._bindEvents();
     }
 
     setTheme(themeName) {
       this.theme = themeName || 'dark';
+    }
+
+    setRightClickMode(mode) {
+      this.rightClickMode = mode === 'lock' ? 'lock' : 'select';
+    }
+
+    setLockTransparent(flag) {
+      this.lockTransparent = !!flag;
+    }
+
+    addLockZone(x, y, w, h) {
+      const zone = {
+        id: 'lz_' + this.nextLockId++,
+        x: Math.round(x),
+        y: Math.round(y),
+        w: Math.round(w),
+        h: Math.round(h)
+      };
+      this.lockZones.push(zone);
+      return zone;
+    }
+
+    removeLockZone(zoneId) {
+      this.lockZones = this.lockZones.filter((z) => z.id !== zoneId);
+    }
+
+    findLockZoneAt(wx, wy) {
+      for (let i = this.lockZones.length - 1; i >= 0; i--) {
+        const z = this.lockZones[i];
+        if (wx >= z.x && wx <= z.x + z.w && wy >= z.y && wy <= z.y + z.h) {
+          return z;
+        }
+      }
+      return null;
+    }
+
+    isPointLocked(wx, wy) {
+      return !!this.findLockZoneAt(wx, wy);
     }
 
     resize() {
@@ -216,6 +260,12 @@
       const w = this.screenToWorld(sx, sy);
       this.mouseWorldX = w.x;
       this.mouseWorldY = w.y;
+
+      // ロック枠内は一切の操作（配線・ブロック移動・ボタン操作）を禁止
+      if (this.isPointLocked(w.x, w.y)) {
+        this._notifyChange('🔒 この範囲はロック枠で保護されています');
+        return;
+      }
 
       // 1. ピン判定（電線配線開始）
       const pin = this.findPinAt(w.x, w.y, isTouch);
@@ -379,6 +429,10 @@
           this.dragMoved = true;
         }
         if (this.dragMoved) {
+          if (!this._moveUndoSaved && typeof this.callbacks.onBeforeAction === 'function') {
+            this._moveUndoSaved = true;
+            this.callbacks.onBeforeAction();
+          }
           const baseX = Math.round((w.x - this.dragOffsetX) / 10) * 10;
           const baseY = Math.round((w.y - this.dragOffsetY) / 10) * 10;
           if (this.dragGroupOffsets && this.dragGroupOffsets.size > 1) {
@@ -417,6 +471,9 @@
       if (this.wiringStart) {
         const endPin = this.findPinAt(this.mouseWorldX, this.mouseWorldY, isTouch);
         if (endPin && endPin.side !== this.wiringStart.side && endPin.blockId !== this.wiringStart.blockId) {
+          if (typeof this.callbacks.onBeforeAction === 'function') {
+            this.callbacks.onBeforeAction();
+          }
           const outPin = this.wiringStart.side === 'out' ? this.wiringStart : endPin;
           const inPin = this.wiringStart.side === 'in' ? this.wiringStart : endPin;
           const added = this.sim.addWire(outPin.blockId, outPin.pinId, inPin.blockId, inPin.pinId);
@@ -450,6 +507,7 @@
         }
         this.draggingBlock = null;
         this.dragGroupOffsets = null;
+        this._moveUndoSaved = false;
       }
 
       this.panning = false;
@@ -519,18 +577,35 @@
           this.rightDrag = null;
 
           if (rd.moved) {
-            // 範囲選択されたブロックをすべて選択してメニュー表示
             const minX = Math.min(rd.startWX, rd.curWX);
             const maxX = Math.max(rd.startWX, rd.curWX);
             const minY = Math.min(rd.startWY, rd.curWY);
             const maxY = Math.max(rd.startWY, rd.curWY);
+
+            if (this.rightClickMode === 'lock') {
+              // ロック枠モード：ドラッグ範囲に赤いアニメーションロック枠を作成
+              const rw = maxX - minX;
+              const rh = maxY - minY;
+              if (rw >= 20 && rh >= 20) {
+                if (typeof this.callbacks.onBeforeAction === 'function') {
+                  this.callbacks.onBeforeAction();
+                }
+                this.addLockZone(minX, minY, rw, rh);
+                this._notifyChange('🔒 ロック枠を設置しました');
+              }
+              return;
+            }
+
+            // 範囲選択モード：範囲内のブロックをすべて選択してメニュー表示
             this.selectedBlockIds.clear();
             const hits = [];
             this.sim.blocks.forEach((b) => {
               const def = global.ComputerCreate.BLOCK_MAP[b.type];
               if (b.x + def.width >= minX && b.x <= maxX && b.y + def.height >= minY && b.y <= maxY) {
-                this.selectedBlockIds.add(b.id);
-                hits.push(b);
+                if (!this.isPointLocked(b.x + def.width / 2, b.y + def.height / 2)) {
+                  this.selectedBlockIds.add(b.id);
+                  hits.push(b);
+                }
               }
             });
             this.selectedBlockId = hits.length === 1 ? hits[0].id : null;
@@ -541,10 +616,27 @@
                 clientY: e.clientY,
                 blocks: hits,
                 block: hits.length === 1 ? hits[0] : null,
-                wire: null
+                wire: null,
+                lockZone: null
               });
             }
           } else {
+            // 単体右クリック：ロック枠上なら解除メニュー優先
+            const lz = this.findLockZoneAt(rd.startWX, rd.startWY);
+            if (lz) {
+              if (typeof this.callbacks.onContextMenu === 'function') {
+                this.callbacks.onContextMenu({
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  blocks: null,
+                  block: null,
+                  wire: null,
+                  lockZone: lz
+                });
+              }
+              return;
+            }
+
             // 通常の単体右クリックメニュー
             const blk = this.findBlockAt(rd.startWX, rd.startWY);
             const wire = blk ? null : this.findWireAt(rd.startWX, rd.startWY);
@@ -572,7 +664,8 @@
                 clientY: e.clientY,
                 blocks: multiBlocks,
                 block: blk,
-                wire: wire
+                wire: wire,
+                lockZone: null
               });
             }
           }
@@ -698,12 +791,14 @@
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
           if (this.selectedBlockIds.size > 0) {
+            if (typeof this.callbacks.onBeforeAction === 'function') this.callbacks.onBeforeAction();
             const count = this.selectedBlockIds.size;
             this.selectedBlockIds.forEach((id) => this.sim.removeBlock(id));
             this.selectedBlockIds.clear();
             this.selectedBlockId = null;
             this._notifyChange(count > 1 ? `${count}個のブロックを削除しました` : 'ブロックを削除しました');
           } else if (this.selectedWireId) {
+            if (typeof this.callbacks.onBeforeAction === 'function') this.callbacks.onBeforeAction();
             this.sim.removeWire(this.selectedWireId);
             this.selectedWireId = null;
             this._notifyChange('電線を切断しました');
@@ -764,15 +859,21 @@
         this._drawBlock(ctx, this.sim.blocks[i]);
       }
 
-      // 右クリック長押し範囲選択ボックス描画
+      // ロック枠描画（赤いアニメーション幕・透ける設定対応）
+      for (let i = 0; i < this.lockZones.length; i++) {
+        this._drawLockZone(ctx, this.lockZones[i]);
+      }
+
+      // 右クリック長押し範囲選択／ロック枠プレビュー描画
       if (this.rightDrag && this.rightDrag.moved) {
         const rx = Math.min(this.rightDrag.startWX, this.rightDrag.curWX);
         const ry = Math.min(this.rightDrag.startWY, this.rightDrag.curWY);
         const rw = Math.abs(this.rightDrag.curWX - this.rightDrag.startWX);
         const rh = Math.abs(this.rightDrag.curWY - this.rightDrag.startWY);
+        const isLock = this.rightClickMode === 'lock';
         ctx.save();
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = isLock ? 'rgba(239, 68, 68, 0.25)' : 'rgba(56, 189, 248, 0.16)';
+        ctx.strokeStyle = isLock ? '#ef4444' : '#38bdf8';
         ctx.lineWidth = 2 / this.zoom;
         ctx.setLineDash([6 / this.zoom, 4 / this.zoom]);
         ctx.fillRect(rx, ry, rw, rh);
@@ -1698,10 +1799,49 @@
       ctx.fillText(String(b.state.value ?? 0), cx, cy + 0.5);
     }
 
+    _drawLockZone(ctx, z) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(z.x, z.y, z.w, z.h);
+      ctx.clip();
+
+      ctx.fillStyle = this.lockTransparent ? 'rgba(220, 38, 38, 0.24)' : 'rgba(69, 10, 10, 0.96)';
+      ctx.fillRect(z.x, z.y, z.w, z.h);
+
+      const stripeGap = 24;
+      const shift = (this.animPhase * 1.5) % stripeGap;
+      ctx.strokeStyle = this.lockTransparent ? 'rgba(248, 113, 113, 0.35)' : 'rgba(239, 68, 68, 0.45)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let d = -z.h - stripeGap; d < z.w + z.h + stripeGap; d += stripeGap) {
+        ctx.moveTo(z.x + d + shift, z.y);
+        ctx.lineTo(z.x + d + shift - z.h, z.y + z.h);
+      }
+      ctx.stroke();
+
+      const cx = z.x + z.w / 2;
+      const cy = z.y + z.h / 2;
+      ctx.fillStyle = this.lockTransparent ? 'rgba(127, 29, 29, 0.72)' : 'rgba(153, 27, 27, 0.92)';
+      this._roundRect(ctx, cx - 46, cy - 15, 92, 30, 8);
+      ctx.fill();
+      ctx.fillStyle = '#fecaca';
+      ctx.font = 'bold 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔒 LOCKED', cx, cy + 0.5);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(z.x, z.y, z.w, z.h);
+      ctx.restore();
+    }
+
     _drawScreenMonitor(ctx, b) {
-        const mx = b.x + 42;
+        const mx = b.x + 40;
         const my = b.y + 30;
-        const mw = 172;
+        const mw = 160;
         const mh = 180;
         const sd = b.state.screenData;
 

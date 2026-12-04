@@ -1700,7 +1700,7 @@
       ],
       outputs: [{ id: 'out', label: '操作' }],
       description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。上下左右ピンでドット操作。',
-      initState: () => ({ color: '#38bdf8', effColor: '#38bdf8', size: 1, x: 4, y: 4, stepTick: 0 }),
+      initState: () => ({ color: '#38bdf8', effColor: '#38bdf8', size: 1, x: 4, y: 4, stepTick: -10, prevAnyDir: false }),
       evaluate: (inp, st, ctx) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
         const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
@@ -1710,14 +1710,16 @@
         const res = inp.in.res || 9;
         const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
         st.size = size;
-        if (ctx.tick - st.stepTick >= 3) {
-          let moved = false;
-          if (inp.up) { st.y -= 1; moved = true; }
-          if (inp.down) { st.y += 1; moved = true; }
-          if (inp.left) { st.x -= 1; moved = true; }
-          if (inp.right) { st.x += 1; moved = true; }
-          if (moved) st.stepTick = ctx.tick;
+        if (st.stepTick > ctx.tick) st.stepTick = -10;
+        const anyDir = !!(inp.up || inp.down || inp.left || inp.right);
+        if (anyDir && (!st.prevAnyDir || ctx.tick - st.stepTick >= 3)) {
+          if (inp.up) st.y -= 1;
+          if (inp.down) st.y += 1;
+          if (inp.left) st.x -= 1;
+          if (inp.right) st.x += 1;
+          st.stepTick = ctx.tick;
         }
+        st.prevAnyDir = anyDir;
         st.x = Math.max(0, Math.min(res - size, st.x));
         st.y = Math.max(0, Math.min(res - size, st.y));
         const layers = inp.in.layers.slice();
@@ -1749,7 +1751,7 @@
       ],
       outputs: [{ id: 'out', label: '移動' }],
       description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。移動パターンは右下設定で選択。',
-      initState: () => ({ color: '#facc15', effColor: '#facc15', size: 1, pattern: 'horizontal', x: 0, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 }),
+      initState: () => ({ color: '#facc15', effColor: '#facc15', size: 1, pattern: 'horizontal', x: 0, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0, orbitStep: 0 }),
       evaluate: (inp, st, ctx) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
         const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
@@ -1760,34 +1762,44 @@
         const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
         st.size = size;
         const maxPos = Math.max(0, res - size);
+
+        if (st.lastTick > ctx.tick) st.lastTick = 0;
+        const clkConnected = !!(ctx && ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'clk'));
         const clk = inp.clk ? 1 : 0;
-        const trigger = (clk && !st.prevClk) || (!inp.clk && ctx.tick - st.lastTick >= 5);
+        let trigger = false;
+        if (clkConnected) {
+          // CLK接続時：立ち上がり、または常時ON(電源)なら5ティックごとに移動
+          trigger = (clk && !st.prevClk) || (clk && ctx.tick - st.lastTick >= 5);
+        } else {
+          // CLK未接続時：5ティックごとに自動移動
+          trigger = (ctx.tick - st.lastTick >= 5);
+        }
         st.prevClk = clk;
 
         if (trigger) {
           st.lastTick = ctx.tick;
           if (st.pattern === 'horizontal') {
-            st.x += st.dx;
+            st.x += (st.dx || 1);
             if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
             if (st.x <= 0) { st.x = 0; st.dx = 1; }
             st.y = Math.min(maxPos, Math.floor(res / 2));
           } else if (st.pattern === 'vertical') {
-            st.y += st.dy;
+            st.y += (st.dy || 1);
             if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
             if (st.y <= 0) { st.y = 0; st.dy = 1; }
             st.x = Math.min(maxPos, Math.floor(res / 2));
           } else if (st.pattern === 'bounce') {
-            st.x += st.dx;
-            st.y += st.dy;
+            st.x += (st.dx || 1);
+            st.y += (st.dy || 1);
             if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
             if (st.x <= 0) { st.x = 0; st.dx = 1; }
             if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
             if (st.y <= 0) { st.y = 0; st.dy = 1; }
           } else {
-            const t = Math.floor(ctx.tick / 5);
+            st.orbitStep = (st.orbitStep || 0) + 1;
             const r = maxPos / 2;
-            st.x = Math.round(r + Math.cos(t * 0.5) * r);
-            st.y = Math.round(r + Math.sin(t * 0.5) * r);
+            st.x = Math.round(r + Math.cos(st.orbitStep * 0.5) * r);
+            st.y = Math.round(r + Math.sin(st.orbitStep * 0.5) * r);
           }
         }
         st.x = Math.max(0, Math.min(maxPos, st.x));
@@ -1889,7 +1901,7 @@
       short: 'SCR',
       category: 'screen',
       color: '#e65100',
-      width: 244,
+      width: 312,
       height: 224,
       inputs: [{ id: 'in', label: '完成' }],
       outputs: [{ id: 'mirrorOut', label: 'ブロック状態コピー' }],

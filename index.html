@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>コンピュータークリエイト 2.7.6 - 論理回路＆コンピューター制作ゲーム</title>
+  <title>コンピュータークリエイト 2.8.2 - 論理回路＆コンピューター制作ゲーム</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="brand">
       <span class="brand-icon">🖥️</span>
       <div>
-        <h1>コンピュータークリエイト <span class="ver-badge">2.7.6</span></h1>
+        <h1>コンピュータークリエイト <span class="ver-badge">2.8.2</span></h1>
         <span class="brand-sub">ブロック×電線×オンライン コンピューター制作</span>
       </div>
     </div>
@@ -20,6 +20,7 @@
     <div class="toolbar-group">
       <button id="btnPlayPause" class="btn btn-primary" title="シミュレーション実行/一時停止">⏸️ 実行中</button>
       <button id="btnStep" class="btn btn-secondary" title="1ティックだけ進める">⏭️ 1ステップ</button>
+      <button id="btnUndo" class="btn btn-secondary" title="行動を1つ戻す (Ctrl+Z / 最大5回)">↩️ 戻す</button>
       <select id="selectSpeed" class="select-input" title="シミュレーション速度">
         <option value="200">低速</option>
         <option value="70" selected>標準</option>
@@ -30,6 +31,17 @@
         <option value="light">☀️ ライト</option>
         <option value="cyber">💚 サイバー</option>
       </select>
+      <div class="rclick-setting-box" title="右クリック長押し時の動作設定">
+        <span class="rclick-label">右クリック:</span>
+        <select id="selectRightClickMode" class="select-input">
+          <option value="select" selected>🖱️ 範囲選択</option>
+          <option value="lock">🔒 ロック枠</option>
+        </select>
+        <label class="rclick-check">
+          <input type="checkbox" id="chkLockTransparent">
+          <span>透ける</span>
+        </label>
+      </div>
     </div>
 
     <div class="toolbar-group">
