@@ -119,6 +119,35 @@
       btnUndo.addEventListener('click', performUndo);
     }
 
+    // キーボードブロック用リアルタイム押下状態管理＆キー設定キャプチャ
+    let capturingKeyboardBlock = null;
+    let capturingKeyBtn = null;
+
+    window.addEventListener('keydown', (e) => {
+      if (capturingKeyboardBlock) {
+        e.preventDefault();
+        const keyName = e.key === ' ' ? 'Space' : e.key;
+        capturingKeyboardBlock.state.key = keyName;
+        if (capturingKeyBtn) {
+          capturingKeyBtn.textContent = `⌨️ キーを押して設定 (現在: ${keyName})`;
+        }
+        showToast(`キーボード指定を「${keyName}」に設定しました`);
+        capturingKeyboardBlock = null;
+        capturingKeyBtn = null;
+        return;
+      }
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+      sim.setKeyPressed(e.key, true);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      sim.setKeyPressed(e.key, false);
+    });
+
+    window.addEventListener('blur', () => {
+      sim.clearPressedKeys();
+    });
+
     window.addEventListener('keydown', (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -497,6 +526,92 @@
           reader.readAsDataURL(file);
         });
         addRow('画像読込:', fileInp);
+      } else if (blk.type === 'keyboard_key') {
+        const keySel = document.createElement('select');
+        const presets = [
+          'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter',
+          'w', 'a', 's', 'd', 'z', 'x', 'q', 'e', '0', '1', '2', '3', '4', '5'
+        ];
+        const curKey = blk.state.key || 'Space';
+        if (!presets.includes(curKey)) presets.unshift(curKey);
+        presets.forEach((k) => {
+          const opt = document.createElement('option');
+          opt.value = k;
+          opt.textContent = k;
+          if (curKey === k) opt.selected = true;
+          keySel.appendChild(opt);
+        });
+        keySel.addEventListener('change', () => {
+          blk.state.key = keySel.value;
+          showToast(`指定キーを「${keySel.value}」に変更しました`);
+        });
+        addRow('指定キー:', keySel);
+
+        const capBtn = document.createElement('button');
+        capBtn.className = 'btn btn-secondary';
+        capBtn.textContent = `⌨️ キーを押して設定 (現在: ${curKey})`;
+        capBtn.addEventListener('click', () => {
+          capturingKeyboardBlock = blk;
+          capturingKeyBtn = capBtn;
+          capBtn.textContent = '⌨️ 割り当てたいキーを押してください...';
+        });
+        inspectorControls.appendChild(capBtn);
+      } else if (blk.type === 'scr_obj_create') {
+        const nameInp = document.createElement('input');
+        nameInp.type = 'text';
+        nameInp.maxLength = 16;
+        nameInp.value = blk.state.objName || 'obj1';
+        nameInp.addEventListener('input', () => {
+          blk.state.objName = nameInp.value.trim().slice(0, 16) || 'obj1';
+        });
+        addRow('オブジェクト名:', nameInp);
+
+        const patSel = document.createElement('select');
+        [
+          ['horizontal', '左右に往復'],
+          ['vertical', '上下に往復'],
+          ['bounce', '斜めに跳ね返り'],
+          ['orbit', 'ぐるぐる周回']
+        ].forEach(([val, label]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          if ((blk.state.pattern || 'bounce') === val) opt.selected = true;
+          patSel.appendChild(opt);
+        });
+        patSel.addEventListener('change', () => { blk.state.pattern = patSel.value; });
+        addRow('移動パターン(型2):', patSel);
+      } else if (blk.type === 'scr_obj') {
+        const sel = document.createElement('select');
+        const names = sim.getScreenObjectNames();
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = names.length > 0 ? '-- オブジェクトを選択 --' : '(オブジェクト作成で作成してください)';
+        sel.appendChild(emptyOpt);
+        names.forEach((n) => {
+          const opt = document.createElement('option');
+          opt.value = n;
+          opt.textContent = n;
+          if (blk.state.objectName === n) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', () => {
+          const chosen = sel.value;
+          blk.state.objectName = chosen;
+          // 既に同じオブジェクト名で別ブロックが表示電力(showPwr)を接続している場合、自分のshowPwr線を外す
+          if (chosen) {
+            const otherCtrl = sim.getObjectVisibilityController(chosen, blk.id);
+            const myShowWire = sim.wires.find((w) => w.toBlockId === blk.id && w.toPin === 'showPwr');
+            if (otherCtrl && myShowWire) {
+              sim.removeWire(myShowWire.id);
+              updateStatusCounts();
+              showToast(`⚠️ 「${chosen}」の表示電力は別ブロックで設定済みのため電線を解除しました`);
+            } else {
+              showToast(`オブジェクト「${chosen}」を選択しました`);
+            }
+          }
+        });
+        addRow('表示オブジェクト:', sel);
       } else if (blk.type === 'var_ref') {
         const sel = document.createElement('select');
         const names = sim.getVariableNames();

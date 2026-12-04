@@ -270,9 +270,18 @@
       this.zoom = 1.0;
     }
 
+    getBlockPins(block, side) {
+      const def = global.ComputerCreate.BLOCK_MAP[block.type];
+      if (!def) return [];
+      if (side === 'in') {
+        return typeof def.getInputs === 'function' ? def.getInputs(block) : def.inputs;
+      }
+      return typeof def.getOutputs === 'function' ? def.getOutputs(block) : def.outputs;
+    }
+
     getPinWorldPos(block, side, pinIndex) {
       const def = global.ComputerCreate.BLOCK_MAP[block.type];
-      const list = side === 'in' ? def.inputs : def.outputs;
+      const list = this.getBlockPins(block, side);
       const count = list.length;
       const headerH = 22;
       const usableH = def.height - headerH;
@@ -288,18 +297,19 @@
       const hitR = baseR / Math.max(0.6, this.zoom);
       for (let i = this.sim.blocks.length - 1; i >= 0; i--) {
         const b = this.sim.blocks[i];
-        const def = global.ComputerCreate.BLOCK_MAP[b.type];
+        const outPins = this.getBlockPins(b, 'out');
+        const inPins = this.getBlockPins(b, 'in');
 
-        for (let j = 0; j < def.outputs.length; j++) {
+        for (let j = 0; j < outPins.length; j++) {
           const p = this.getPinWorldPos(b, 'out', j);
           if (Math.hypot(wx - p.x, wy - p.y) <= hitR) {
-            return { blockId: b.id, pinId: def.outputs[j].id, side: 'out', x: p.x, y: p.y };
+            return { blockId: b.id, pinId: outPins[j].id, side: 'out', x: p.x, y: p.y };
           }
         }
-        for (let j = 0; j < def.inputs.length; j++) {
+        for (let j = 0; j < inPins.length; j++) {
           const p = this.getPinWorldPos(b, 'in', j);
           if (Math.hypot(wx - p.x, wy - p.y) <= hitR) {
-            return { blockId: b.id, pinId: def.inputs[j].id, side: 'in', x: p.x, y: p.y };
+            return { blockId: b.id, pinId: inPins[j].id, side: 'in', x: p.x, y: p.y };
           }
         }
       }
@@ -349,10 +359,10 @@
       const src = this.sim.getBlock(wire.fromBlockId);
       const dst = this.sim.getBlock(wire.toBlockId);
       if (!src || !dst) return null;
-      const srcDef = global.ComputerCreate.BLOCK_MAP[src.type];
-      const dstDef = global.ComputerCreate.BLOCK_MAP[dst.type];
-      const srcIdx = srcDef.outputs.findIndex((p) => p.id === wire.fromPin);
-      const dstIdx = dstDef.inputs.findIndex((p) => p.id === wire.toPin);
+      const srcPins = this.getBlockPins(src, 'out');
+      const dstPins = this.getBlockPins(dst, 'in');
+      const srcIdx = srcPins.findIndex((p) => p.id === wire.fromPin);
+      const dstIdx = dstPins.findIndex((p) => p.id === wire.toPin);
       if (srcIdx < 0 || dstIdx < 0) return null;
 
       const p1 = this.getPinWorldPos(src, 'out', srcIdx);
@@ -1222,10 +1232,12 @@
       // ブロック固有の中身表示
       this._drawBlockInner(ctx, b, def);
 
-      // ピン描画
+      // ピン描画（動的ピン対応）
       ctx.font = '10px monospace';
-      for (let i = 0; i < def.inputs.length; i++) {
-        const pin = def.inputs[i];
+      const inPins = this.getBlockPins(b, 'in');
+      const outPins = this.getBlockPins(b, 'out');
+      for (let i = 0; i < inPins.length; i++) {
+        const pin = inPins[i];
         const pos = this.getPinWorldPos(b, 'in', i);
         const val = b.inputValues[pin.id];
         const isHover = this.hoverPin && this.hoverPin.blockId === b.id && this.hoverPin.pinId === pin.id && this.hoverPin.side === 'in';
@@ -1243,8 +1255,8 @@
         ctx.fillText(pin.label, pos.x + 8, pos.y + 0.5);
       }
 
-      for (let i = 0; i < def.outputs.length; i++) {
-        const pin = def.outputs[i];
+      for (let i = 0; i < outPins.length; i++) {
+        const pin = outPins[i];
         const pos = this.getPinWorldPos(b, 'out', i);
         const val = b.outputValues[pin.id];
         const isHover = this.hoverPin && this.hoverPin.blockId === b.id && this.hoverPin.pinId === pin.id && this.hoverPin.side === 'out';
@@ -1288,6 +1300,19 @@
         ctx.font = 'bold 9px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(b.state.pressed ? 'ON' : 'PUSH', cx, cy + 0.5);
+      } else if (b.type === 'keyboard_key') {
+        const pressed = !!b.state.pressed;
+        const keyLabel = String(b.state.key || 'Space').slice(0, 10);
+        ctx.fillStyle = pressed ? wireStyle.main : themeStyle.innerWellBg;
+        this._roundRect(ctx, b.x + 12, cy - 14, def.width - 44, 28, 6);
+        ctx.fill();
+        ctx.strokeStyle = pressed ? (wireStyle.outline || wireStyle.pulse) : '#64748b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = pressed ? '#0b1220' : themeStyle.numValColor;
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`⌨️ ${keyLabel}`, b.x + 12 + (def.width - 44) / 2, cy + 1);
       } else if (b.type === 'clock') {
         ctx.fillStyle = b.state.out ? wireStyle.main : themeStyle.pinLabelIn;
         ctx.font = 'bold 12px monospace';
@@ -1505,31 +1530,59 @@
         ctx.font = 'bold 13px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`${r}×${r}`, cx, cy + 1);
-      } else if (b.type === 'scr_text') {
-        ctx.fillStyle = b.state.effColor || b.state.color || '#ffffff';
-        ctx.font = 'bold 11px sans-serif';
+      } else if (b.type === 'scr_obj_create') {
+        const rx = b.x + 92;
+        if (b.state.error) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+          this._roundRect(ctx, rx - 24, cy - 26, 98, 52, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#ef4444';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.fillStyle = '#fca5a5';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚠️ ERROR', rx + 25, cy - 8);
+          ctx.fillText(String(b.state.error).replace(/^エラー:\s*/, '').slice(0, 12), rx + 25, cy + 10);
+        } else {
+          const typeLabels = { 0: '0:文字', 1: '1:操作', 2: '2:移動' };
+          const tLabel = typeLabels[b.state.objType] || `T:${b.state.objType}`;
+          ctx.fillStyle = b.state.effColor || '#38bdf8';
+          this._roundRect(ctx, rx + 8, cy - 32, 26, 20, 4);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 10px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText((b.state.effName || b.state.objName || 'obj1').slice(0, 9), rx + 21, cy + 4);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '9px sans-serif';
+          ctx.fillText(tLabel, rx + 21, cy + 19);
+          ctx.fillText(b.state.objType === 0 ? `"${(b.state.text || '').slice(0, 6)}"` : `(${b.state.x},${b.state.y}) Sz:${b.state.size}`, rx + 21, cy + 33);
+        }
+      } else if (b.type === 'scr_obj') {
+        ctx.fillStyle = b.state.exists ? (b.state.visible ? '#69f0ae' : '#f59e0b') : '#64748b';
+        ctx.font = 'bold 11px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText((b.state.text || '').slice(0, 8), cx, cy - 5);
-        ctx.fillStyle = '#90a4ae';
-        ctx.font = '10px monospace';
-        ctx.fillText(`Sz:${b.state.size || 5}`, cx, cy + 10);
-      } else if (b.type === 'scr_ctrl') {
-        ctx.fillStyle = b.state.effColor || b.state.color || '#38bdf8';
-        this._roundRect(ctx, cx - 10, cy - 14, 20, 20, 4);
-        ctx.fill();
+        ctx.fillText((b.state.objectName || '未選択').slice(0, 10), cx + 4, cy - 6);
         ctx.fillStyle = '#cbd5e1';
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`(${b.state.x},${b.state.y})`, cx + 4, cy + 20);
-      } else if (b.type === 'scr_move') {
-        ctx.fillStyle = b.state.effColor || b.state.color || '#facc15';
+        ctx.font = '9px sans-serif';
+        ctx.fillText(!b.state.exists ? '未作成' : (b.state.visible ? '👁️ 表示中' : '🙈 非表示'), cx + 4, cy + 11);
+      } else if (b.type === 'scr_obj_hit') {
+        ctx.fillStyle = b.state.hit ? '#ff5252' : '#475569';
         ctx.beginPath();
-        ctx.arc(cx, cy - 6, 8, 0, Math.PI * 2);
+        ctx.arc(cx + 2, cy - 4, 11, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '10px monospace';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(b.state.pattern || 'horizontal', cx, cy + 12);
+        ctx.fillText(b.state.hit ? 'HIT!' : '---', cx + 2, cy - 3);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '9px monospace';
+        ctx.fillText(`${(b.state.nameA || '?').slice(0, 4)}×${(b.state.nameB || '?').slice(0, 4)}`, cx + 2, cy + 18);
       } else if (b.type === 'scr_image') {
         ctx.fillStyle = b.state.hasImage ? '#69f0ae' : '#90a4ae';
         ctx.font = '10px sans-serif';

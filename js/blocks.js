@@ -84,6 +84,24 @@
       evaluate: (inp, st) => ({ out: st.pressed ? 1 : 0 })
     },
     {
+      type: 'keyboard_key',
+      name: 'キーボード',
+      short: 'KEY',
+      category: 'input',
+      color: '#ff6f00',
+      width: 128,
+      height: 70,
+      inputs: [],
+      outputs: [{ id: 'out', label: 'OUT' }],
+      description: '入力ピンなし。右下設定で指定したキーボードのキーを押している間だけ電力(1)が発生する。',
+      initState: () => ({ key: 'Space', pressed: false }),
+      evaluate: (inp, st, ctx) => {
+        const active = !!(ctx && ctx.sim && typeof ctx.sim.isKeyPressed === 'function' && ctx.sim.isKeyPressed(st.key || 'Space'));
+        st.pressed = active;
+        return { out: active ? 1 : 0 };
+      }
+    },
+    {
       type: 'clock',
       name: 'クロック',
       short: 'CLK',
@@ -1629,11 +1647,11 @@
         { id: 'num', label: '数値' }
       ],
       outputs: [{ id: 'out', label: '画素' }],
-      description: '画面背景に接続。「数値」ピンに数値ブロックを接続して画素数(3x3〜25x25)を設定。画面文字表示とは接続不可。',
+      description: '画面背景に接続。「数値」ピンに数値ブロックを接続して画素数(3x3〜50x50)を設定。オブジェクト作成ブロックへ接続する。',
       initState: () => ({ res: 9 }),
       evaluate: (inp, st) => {
         const extNum = (inp.num && typeof inp.num === 'object' && inp.num.__kind === 'num') ? inp.num.value : null;
-        const res = Math.max(3, Math.min(25, Math.round(extNum !== null ? extNum : (st.res || 9))));
+        const res = Math.max(3, Math.min(50, Math.round(extNum !== null ? extNum : (st.res || 9))));
         st.res = res;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         return {
@@ -1648,188 +1666,328 @@
       }
     },
     {
-      type: 'scr_text',
-      name: '画面文字表示',
-      short: 'TXT',
+      type: 'scr_obj_create',
+      name: 'オブジェクト作成',
+      short: 'OBJ+',
       category: 'screen',
-      color: '#fb8c00',
-      width: 146,
-      height: 112,
-      inputs: [
-        { id: 'in', label: '背景' },
-        { id: 'txt', label: '文字' },
-        { id: 'sizeNum', label: '数値(大)' },
-        { id: 'col', label: '色' }
-      ],
-      outputs: [{ id: 'out', label: '文字' }],
-      description: '画面背景に接続。文字・大きさ(1〜10)・色はそれぞれ「文字」「数値」「色」ブロックを接続して指定。画面画素数とは接続不可。',
-      initState: () => ({ text: '', size: 5, color: '#ffffff', effColor: '#ffffff' }),
-      evaluate: (inp, st) => {
-        const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
-        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
-        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
-        const activeText = extText !== null ? extText : (st.text || '');
-        const activeSize = Math.max(1, Math.min(10, Math.round(extSize !== null ? extSize : (st.size || 5))));
-        const activeColor = extCol || st.color || '#ffffff';
-        st.text = activeText;
-        st.size = activeSize;
-        st.effColor = activeColor;
-        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
-        const layers = inp.in.layers.slice();
-        if (activeText) {
-          layers.push({
-            kind: 'text',
-            text: activeText,
-            size: activeSize,
-            color: activeColor
-          });
-        }
-        return {
-          out: {
-            __kind: 'screen',
-            ready: true,
-            bgColor: inp.in.bgColor,
-            res: null,
-            layers: layers
-          }
-        };
-      }
-    },
-    {
-      type: 'scr_ctrl',
-      name: '画面操作',
-      short: 'CTRL',
-      category: 'screen',
-      color: '#ff7043',
-      width: 142,
-      height: 162,
+      color: '#ff5722',
+      width: 196,
+      height: 214,
       inputs: [
         { id: 'in', label: '画素' },
+        { id: 'objType', label: 'オブジェクトタイプ' },
+        { id: 'nameTxt', label: '名前' },
         { id: 'col', label: '色' },
-        { id: 'sizeNum', label: '数値(大)' },
+        { id: 'sizeNum', label: '大きさ' },
+        { id: 'txt', label: '文字' },
         { id: 'up', label: '上' },
         { id: 'down', label: '下' },
         { id: 'left', label: '左' },
-        { id: 'right', label: '右' }
+        { id: 'right', label: '右' },
+        { id: 'clk', label: 'CLK' }
       ],
-      outputs: [{ id: 'out', label: '操作' }],
-      description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。上下左右ピンでドット操作。',
-      initState: () => ({ color: '#38bdf8', effColor: '#38bdf8', size: 1, x: 4, y: 4, stepTick: -10, prevAnyDir: false }),
+      getInputs: (block) => {
+        const base = [
+          { id: 'in', label: '画素' },
+          { id: 'objType', label: 'オブジェクトタイプ' },
+          { id: 'nameTxt', label: '名前' },
+          { id: 'col', label: '色' },
+          { id: 'sizeNum', label: '大きさ' }
+        ];
+        const t = block && block.state ? block.state.objType : 1;
+        if (t === 0) {
+          return base.concat([{ id: 'txt', label: '文字' }]);
+        }
+        if (t === 1) {
+          return base.concat([
+            { id: 'up', label: '上' },
+            { id: 'down', label: '下' },
+            { id: 'left', label: '左' },
+            { id: 'right', label: '右' }
+          ]);
+        }
+        if (t === 2) {
+          return base.concat([{ id: 'clk', label: 'CLK' }]);
+        }
+        return base;
+      },
+      outputs: [{ id: 'out', label: '作成' }],
+      description: '画面画素数に接続。オブジェクトタイプに数値(0=文字 / 1=操作 / 2=移動 / 3以上=エラー)を接続すると専用ピンに変化。画素数 > 大きさで作成。',
+      initState: () => ({
+        objName: 'obj1',
+        objType: 1,
+        text: 'HELLO',
+        color: '#38bdf8',
+        effColor: '#38bdf8',
+        size: 1,
+        pattern: 'bounce',
+        x: 4,
+        y: 4,
+        dx: 1,
+        dy: 1,
+        stepTick: -10,
+        prevAnyDir: false,
+        prevClk: 0,
+        lastTick: 0,
+        orbitStep: 0,
+        error: '',
+        active: false,
+        lastRegisteredName: ''
+      }),
       evaluate: (inp, st, ctx) => {
+        // オブジェクトタイプ判定（数値ブロック接続時はその値を使用）
+        const hasTypeNum = inp.objType && typeof inp.objType === 'object' && inp.objType.__kind === 'num';
+        const rawType = hasTypeNum ? Math.round(Number(inp.objType.value)) : (st.objType ?? 1);
+        st.objType = rawType;
+
+        const extName = (inp.nameTxt && typeof inp.nameTxt === 'object' && inp.nameTxt.__kind === 'text')
+          ? String(inp.nameTxt.text || '').trim().slice(0, 16)
+          : '';
+        const objName = extName || String(st.objName || 'obj1').trim().slice(0, 16) || 'obj1';
+        st.effName = objName;
+
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
-        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
         const activeColor = extCol || st.color || '#38bdf8';
         st.effColor = activeColor;
-        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
-        const res = inp.in.res || 9;
-        const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
-        st.size = size;
-        if (st.stepTick > ctx.tick) st.stepTick = -10;
-        const anyDir = !!(inp.up || inp.down || inp.left || inp.right);
-        if (anyDir && (!st.prevAnyDir || ctx.tick - st.stepTick >= 3)) {
-          if (inp.up) st.y -= 1;
-          if (inp.down) st.y += 1;
-          if (inp.left) st.x -= 1;
-          if (inp.right) st.x += 1;
-          st.stepTick = ctx.tick;
+
+        // タイプが3以上（または負数）はエラー
+        if (rawType < 0 || rawType >= 3 || !Number.isFinite(rawType)) {
+          st.error = `エラー: タイプ${rawType}は無効(0〜2)`;
+          st.active = false;
+          if (ctx && ctx.sim && st.lastRegisteredName) {
+            ctx.sim.deleteScreenObjectByCreator(ctx.blockId, st.lastRegisteredName);
+            st.lastRegisteredName = '';
+          }
+          return { out: 0 };
         }
-        st.prevAnyDir = anyDir;
-        st.x = Math.max(0, Math.min(res - size, st.x));
-        st.y = Math.max(0, Math.min(res - size, st.y));
-        const layers = inp.in.layers.slice();
-        layers.push({ kind: 'pixel', x: st.x, y: st.y, size: size, color: activeColor });
+
+        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) {
+          st.error = '';
+          st.active = false;
+          return { out: 0 };
+        }
+
+        const res = inp.in.res || 9;
+        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num')
+          ? Math.round(Number(inp.sizeNum.value))
+          : null;
+        const reqSize = extSize !== null ? extSize : (st.size || 1);
+
+        // 画素数 > オブジェクトの大きさ チェック
+        if (reqSize < 1 || reqSize >= res) {
+          st.error = `エラー: 画素数(${res}) > 大きさ(${reqSize})`;
+          st.active = false;
+          if (ctx && ctx.sim && st.lastRegisteredName) {
+            ctx.sim.deleteScreenObjectByCreator(ctx.blockId, st.lastRegisteredName);
+            st.lastRegisteredName = '';
+          }
+          return { out: 0 };
+        }
+
+        st.error = '';
+        st.size = reqSize;
+        st.active = true;
+        const maxPos = Math.max(0, res - reqSize);
+
+        if (rawType === 0) {
+          // 0: 文字タイプ
+          const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
+          st.text = extText !== null ? String(extText).slice(0, 30) : (st.text || 'HELLO');
+          st.x = Math.floor((res - reqSize) / 2);
+          st.y = Math.floor((res - reqSize) / 2);
+        } else if (rawType === 1) {
+          // 1: 操作タイプ
+          if (st.stepTick > ctx.tick) st.stepTick = -10;
+          const anyDir = !!(inp.up || inp.down || inp.left || inp.right);
+          if (anyDir && (!st.prevAnyDir || ctx.tick - st.stepTick >= 3)) {
+            if (inp.up) st.y -= 1;
+            if (inp.down) st.y += 1;
+            if (inp.left) st.x -= 1;
+            if (inp.right) st.x += 1;
+            st.stepTick = ctx.tick;
+          }
+          st.prevAnyDir = anyDir;
+          st.x = Math.max(0, Math.min(maxPos, st.x));
+          st.y = Math.max(0, Math.min(maxPos, st.y));
+        } else if (rawType === 2) {
+          // 2: 移動タイプ
+          if (st.lastTick > ctx.tick) st.lastTick = 0;
+          const clkConnected = !!(ctx && ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'clk'));
+          const clk = inp.clk ? 1 : 0;
+          let trigger = false;
+          if (clkConnected) {
+            trigger = (clk && !st.prevClk) || (clk && ctx.tick - st.lastTick >= 5);
+          } else {
+            trigger = (ctx.tick - st.lastTick >= 5);
+          }
+          st.prevClk = clk;
+
+          if (trigger) {
+            st.lastTick = ctx.tick;
+            if (st.pattern === 'horizontal') {
+              st.x += (st.dx || 1);
+              if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
+              if (st.x <= 0) { st.x = 0; st.dx = 1; }
+              st.y = Math.min(maxPos, Math.floor(res / 2));
+            } else if (st.pattern === 'vertical') {
+              st.y += (st.dy || 1);
+              if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
+              if (st.y <= 0) { st.y = 0; st.dy = 1; }
+              st.x = Math.min(maxPos, Math.floor(res / 2));
+            } else if (st.pattern === 'bounce') {
+              st.x += (st.dx || 1);
+              st.y += (st.dy || 1);
+              if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
+              if (st.x <= 0) { st.x = 0; st.dx = 1; }
+              if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
+              if (st.y <= 0) { st.y = 0; st.dy = 1; }
+            } else {
+              st.orbitStep = (st.orbitStep || 0) + 1;
+              const r = maxPos / 2;
+              st.x = Math.round(r + Math.cos(st.orbitStep * 0.5) * r);
+              st.y = Math.round(r + Math.sin(st.orbitStep * 0.5) * r);
+            }
+          }
+          st.x = Math.max(0, Math.min(maxPos, st.x));
+          st.y = Math.max(0, Math.min(maxPos, st.y));
+        }
+
+        if (ctx && ctx.sim) {
+          if (st.lastRegisteredName && st.lastRegisteredName !== objName) {
+            ctx.sim.deleteScreenObjectByCreator(ctx.blockId, st.lastRegisteredName);
+          }
+          st.lastRegisteredName = objName;
+          ctx.sim.upsertScreenObject(objName, {
+            creatorBlockId: ctx.blockId,
+            name: objName,
+            objType: rawType,
+            bgColor: inp.in.bgColor,
+            res: res,
+            baseLayers: inp.in.layers.slice(),
+            color: activeColor,
+            size: reqSize,
+            x: st.x,
+            y: st.y,
+            text: st.text || '',
+            pattern: st.pattern || 'bounce'
+          });
+        }
+
+        return { out: 1 };
+      }
+    },
+    {
+      type: 'scr_obj',
+      name: 'オブジェクト',
+      short: 'OBJ',
+      category: 'screen',
+      color: '#ff7043',
+      width: 162,
+      height: 86,
+      inputs: [{ id: 'showPwr', label: '表示電力' }],
+      outputs: [{ id: 'out', label: 'オブジェクト' }],
+      description: '画面完成・オブジェクト接触に接続。右下設定でオブジェクトを選択。表示電力で表示/非表示を制御（同じオブジェクトで表示電力を繋げるのは1個まで）。',
+      initState: () => ({ objectName: '', exists: false, visible: true, objType: -1 }),
+      evaluate: (inp, st, ctx) => {
+        const name = String(st.objectName || '').trim();
+        const obj = name && ctx && ctx.sim ? ctx.sim.getScreenObject(name) : null;
+        if (!obj) {
+          st.exists = false;
+          st.visible = false;
+          st.objType = -1;
+          return { out: 0 };
+        }
+        st.exists = true;
+        st.objType = obj.objType;
+
+        // 同じオブジェクト名の中で表示電力(showPwr)が接続されているブロックがあるか判定
+        const sim = ctx.sim;
+        const controllerBlock = sim.getObjectVisibilityController(name);
+        let visible = true;
+        if (controllerBlock) {
+          visible = !!controllerBlock.inputValues.showPwr;
+        }
+        st.visible = visible;
+
+        const layers = obj.baseLayers ? obj.baseLayers.slice() : [];
+        if (visible) {
+          if (obj.objType === 0) {
+            layers.push({
+              kind: 'text',
+              text: obj.text || '',
+              size: Math.max(1, Math.min(10, obj.size || 3)),
+              color: obj.color || '#ffffff'
+            });
+          } else {
+            layers.push({
+              kind: 'pixel',
+              x: obj.x,
+              y: obj.y,
+              size: obj.size,
+              color: obj.color || '#38bdf8'
+            });
+          }
+        }
+
         return {
           out: {
             __kind: 'screen',
             ready: true,
-            bgColor: inp.in.bgColor,
-            res: res,
-            layers: layers
+            bgColor: obj.bgColor || '#111827',
+            res: obj.res,
+            layers: layers,
+            objMeta: {
+              name: obj.name,
+              objType: obj.objType,
+              visible: visible,
+              x: obj.x,
+              y: obj.y,
+              size: obj.size,
+              res: obj.res,
+              text: obj.text || ''
+            }
           }
         };
       }
     },
     {
-      type: 'scr_move',
-      name: '画面移動',
-      short: 'MOVE',
+      type: 'scr_obj_hit',
+      name: 'オブジェクト接触',
+      short: 'HIT',
       category: 'screen',
-      color: '#ff5722',
-      width: 142,
-      height: 118,
+      color: '#e53935',
+      width: 158,
+      height: 86,
       inputs: [
-        { id: 'in', label: '画素' },
-        { id: 'col', label: '色' },
-        { id: 'sizeNum', label: '数値(大)' },
-        { id: 'clk', label: 'CLK' }
+        { id: 'objA', label: 'A' },
+        { id: 'objB', label: 'B' }
       ],
-      outputs: [{ id: 'out', label: '移動' }],
-      description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。移動パターンは右下設定で選択。',
-      initState: () => ({ color: '#facc15', effColor: '#facc15', size: 1, pattern: 'horizontal', x: 0, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0, orbitStep: 0 }),
-      evaluate: (inp, st, ctx) => {
-        const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
-        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
-        const activeColor = extCol || st.color || '#facc15';
-        st.effColor = activeColor;
-        if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
-        const res = inp.in.res || 9;
-        const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
-        st.size = size;
-        const maxPos = Math.max(0, res - size);
-
-        if (st.lastTick > ctx.tick) st.lastTick = 0;
-        const clkConnected = !!(ctx && ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'clk'));
-        const clk = inp.clk ? 1 : 0;
-        let trigger = false;
-        if (clkConnected) {
-          // CLK接続時：立ち上がり、または常時ON(電源)なら5ティックごとに移動
-          trigger = (clk && !st.prevClk) || (clk && ctx.tick - st.lastTick >= 5);
-        } else {
-          // CLK未接続時：5ティックごとに自動移動
-          trigger = (ctx.tick - st.lastTick >= 5);
+      outputs: [{ id: 'hit', label: '接触' }],
+      description: 'オブジェクトブロックをA・Bピンに接続。AとBが画面内で接触している間だけ電力(1)が発生する。',
+      initState: () => ({ hit: false, nameA: '', nameB: '' }),
+      evaluate: (inp, st) => {
+        const a = inp.objA && typeof inp.objA === 'object' && inp.objA.objMeta ? inp.objA.objMeta : null;
+        const b = inp.objB && typeof inp.objB === 'object' && inp.objB.objMeta ? inp.objB.objMeta : null;
+        st.nameA = a ? a.name : '';
+        st.nameB = b ? b.name : '';
+        if (!a || !b || !a.visible || !b.visible) {
+          st.hit = false;
+          return { hit: 0 };
         }
-        st.prevClk = clk;
+        // AABB接触判定（画面グリッド座標系）
+        const ax1 = a.x;
+        const ay1 = a.y;
+        const ax2 = a.x + Math.max(1, a.size || 1);
+        const ay2 = a.y + Math.max(1, a.size || 1);
 
-        if (trigger) {
-          st.lastTick = ctx.tick;
-          if (st.pattern === 'horizontal') {
-            st.x += (st.dx || 1);
-            if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
-            if (st.x <= 0) { st.x = 0; st.dx = 1; }
-            st.y = Math.min(maxPos, Math.floor(res / 2));
-          } else if (st.pattern === 'vertical') {
-            st.y += (st.dy || 1);
-            if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
-            if (st.y <= 0) { st.y = 0; st.dy = 1; }
-            st.x = Math.min(maxPos, Math.floor(res / 2));
-          } else if (st.pattern === 'bounce') {
-            st.x += (st.dx || 1);
-            st.y += (st.dy || 1);
-            if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
-            if (st.x <= 0) { st.x = 0; st.dx = 1; }
-            if (st.y >= maxPos) { st.y = maxPos; st.dy = -1; }
-            if (st.y <= 0) { st.y = 0; st.dy = 1; }
-          } else {
-            st.orbitStep = (st.orbitStep || 0) + 1;
-            const r = maxPos / 2;
-            st.x = Math.round(r + Math.cos(st.orbitStep * 0.5) * r);
-            st.y = Math.round(r + Math.sin(st.orbitStep * 0.5) * r);
-          }
-        }
-        st.x = Math.max(0, Math.min(maxPos, st.x));
-        st.y = Math.max(0, Math.min(maxPos, st.y));
+        const bx1 = b.x;
+        const by1 = b.y;
+        const bx2 = b.x + Math.max(1, b.size || 1);
+        const by2 = b.y + Math.max(1, b.size || 1);
 
-        const layers = inp.in.layers.slice();
-        layers.push({ kind: 'pixel', x: st.x, y: st.y, size: size, color: activeColor });
-        return {
-          out: {
-            __kind: 'screen',
-            ready: true,
-            bgColor: inp.in.bgColor,
-            res: res,
-            layers: layers
-          }
-        };
+        const overlap = ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1;
+        st.hit = overlap;
+        return { hit: overlap ? 1 : 0 };
       }
     },
     {
@@ -1882,7 +2040,7 @@
         { id: 'in4', label: '入力4' }
       ],
       outputs: [{ id: 'out', label: '完成' }],
-      description: '画面背景・画面文字表示・画面操作・画面移動・画面画像ブロックを接続し、画面を1つにまとめる。',
+      description: '画面背景・オブジェクト・画面画像ブロックを接続し、画面を1つにまとめる。',
       evaluate: (inp) => {
         const list = [inp.in1, inp.in2, inp.in3, inp.in4].filter(
           (v) => v && typeof v === 'object' && v.__kind === 'screen' && v.ready

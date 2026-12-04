@@ -293,9 +293,9 @@
     },
     {
       id: 16,
-      title: '実践11：画面に文字を表示しよう（文字・数値・色ピン）',
-      summary: '「画面文字表示」には「文字」「数値」「色」ブロックをそれぞれの専用ピンへ接続して表示内容・大きさ・色を指定します！',
-      hint: '文字ブロックは電気不要！そのまま画面文字表示(文字)へつなぎ、数値ブロック(大きさ)・色ブロック(色)をつなぐと画面に表示されます。',
+      title: '実践11：オブジェクト作成（0=文字）で画面に文字を表示しよう',
+      summary: '「画面画素数」(最大50×50)→「オブジェクト作成」をつなぎ、オブジェクトタイプに数値「0」を接続すると文字タイプになります！さらに「オブジェクト」→「画面完成」→「画面」へつなぎましょう。',
+      hint: 'オブジェクト作成は「画素数 > オブジェクトの大きさ」が必要です。タイプ0=文字、1=操作、2=移動、3以上はエラーになります！',
       check: (sim) => {
         return sim.blocks.some(
           (b) =>
@@ -309,32 +309,39 @@
           { id: 'b_1', type: 'power', x: 20, y: 120 },
           { id: 'b_2', type: 'scr_prep', x: 140, y: 116 },
           { id: 'b_3', type: 'color_val', x: 140, y: 210, state: { color: '#1e3a8a' } },
-          { id: 'b_4', type: 'scr_bg', x: 290, y: 130 },
-          { id: 'b_5', type: 'text_val', x: 290, y: 230, state: { text: 'HELLO!' } },
-          { id: 'b_6', type: 'number_val', x: 290, y: 315, state: { value: 6 } },
-          { id: 'b_7', type: 'color_val', x: 290, y: 395, state: { color: '#fde047' } },
-          { id: 'b_8', type: 'scr_text', x: 470, y: 160 },
-          { id: 'b_9', type: 'scr_compose', x: 650, y: 140 },
-          { id: 'b_10', type: 'scr_display', x: 820, y: 80 }
+          { id: 'b_4', type: 'scr_bg', x: 280, y: 120 },
+          { id: 'b_5', type: 'number_val', x: 280, y: 220, state: { value: 15 } },
+          { id: 'b_6', type: 'scr_res', x: 430, y: 120 },
+          { id: 'b_7', type: 'number_val', x: 430, y: 220, state: { value: 0 } },
+          { id: 'b_8', type: 'text_val', x: 430, y: 310, state: { text: 'HELLO!' } },
+          { id: 'b_9', type: 'number_val', x: 430, y: 400, state: { value: 5 } },
+          { id: 'b_10', type: 'color_val', x: 430, y: 485, state: { color: '#fde047' } },
+          { id: 'b_11', type: 'scr_obj_create', x: 600, y: 120, state: { objName: 'title', objType: 0, text: 'HELLO!', size: 5, color: '#fde047', effColor: '#fde047' } },
+          { id: 'b_12', type: 'scr_obj', x: 830, y: 140, state: { objectName: 'title' } },
+          { id: 'b_13', type: 'scr_compose', x: 1020, y: 140 },
+          { id: 'b_14', type: 'scr_display', x: 1180, y: 90 }
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
           { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_4', toPin: 'col' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
-          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_8', toPin: 'txt' },
-          { fromBlockId: 'b_6', fromPin: 'val', toBlockId: 'b_8', toPin: 'sizeNum' },
-          { fromBlockId: 'b_7', fromPin: 'col', toBlockId: 'b_8', toPin: 'col' },
-          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_9', toPin: 'in1' },
-          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in' }
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' },
+          { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_6', toPin: 'num' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_11', toPin: 'objType' },
+          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_11', toPin: 'txt' },
+          { fromBlockId: 'b_9', fromPin: 'val', toBlockId: 'b_11', toPin: 'sizeNum' },
+          { fromBlockId: 'b_10', fromPin: 'col', toBlockId: 'b_11', toPin: 'col' },
+          { fromBlockId: 'b_12', fromPin: 'out', toBlockId: 'b_13', toPin: 'in1' },
+          { fromBlockId: 'b_13', fromPin: 'out', toBlockId: 'b_14', toPin: 'in' }
         ]
       }
     },
     {
       id: 17,
-      title: '実践12：画面画素数と画面移動でアニメーション',
-      summary: '「画面背景」→「画面画素数」(3x3〜25x25)→「画面移動」→「画面完成」→「画面」をつないでドットを動かしましょう！',
-      hint: '画面移動を選択すると左下パネルで色・大きさ・移動パターン（左右/上下/跳ね返り/周回）を変更できます。',
+      title: '実践12：オブジェクト作成（2=移動）でアニメーション',
+      summary: 'オブジェクトタイプに数値「2」をつなぐと移動タイプになり、CLKピンが表示されます！作成したオブジェクトを「オブジェクト」ブロックで呼び出して動かしましょう。',
+      hint: '画面画素数は最大50×50まで拡大可能！オブジェクトブロックの「表示電力」ピンで表示/非表示を切り替えられます（同じオブジェクトで1つまで）。',
       check: (sim) => {
         return sim.blocks.some(
           (b) =>
@@ -346,60 +353,70 @@
       },
       solution: {
         blocks: [
-          { id: 'b_1', type: 'power', x: 20, y: 160 },
-          { id: 'b_2', type: 'scr_prep', x: 140, y: 156 },
-          { id: 'b_3', type: 'scr_bg', x: 280, y: 154, state: { bgColor: '#0f172a' } },
-          { id: 'b_4', type: 'scr_res', x: 430, y: 154, state: { res: 11 } },
-          { id: 'b_5', type: 'scr_move', x: 590, y: 146, state: { color: '#facc15', size: 2, pattern: 'bounce', x: 1, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
-          { id: 'b_6', type: 'scr_compose', x: 750, y: 130 },
-          { id: 'b_7', type: 'scr_display', x: 910, y: 80 }
+          { id: 'b_1', type: 'power', x: 20, y: 120 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 116 },
+          { id: 'b_3', type: 'scr_bg', x: 280, y: 114, state: { bgColor: '#0f172a' } },
+          { id: 'b_4', type: 'number_val', x: 280, y: 215, state: { value: 20 } },
+          { id: 'b_5', type: 'scr_res', x: 430, y: 114, state: { res: 20 } },
+          { id: 'b_6', type: 'number_val', x: 430, y: 215, state: { value: 2 } },
+          { id: 'b_7', type: 'number_val', x: 430, y: 300, state: { value: 2 } },
+          { id: 'b_8', type: 'scr_obj_create', x: 600, y: 100, state: { objName: 'ball', objType: 2, color: '#facc15', effColor: '#facc15', size: 2, pattern: 'bounce', x: 2, y: 3, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
+          { id: 'b_9', type: 'scr_obj', x: 830, y: 140, state: { objectName: 'ball' } },
+          { id: 'b_10', type: 'scr_compose', x: 1020, y: 140 },
+          { id: 'b_11', type: 'scr_display', x: 1180, y: 80 }
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
-          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
-          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'in1' },
-          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' }
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'val', toBlockId: 'b_5', toPin: 'num' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
+          { fromBlockId: 'b_6', fromPin: 'val', toBlockId: 'b_8', toPin: 'objType' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_8', toPin: 'sizeNum' },
+          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in1' },
+          { fromBlockId: 'b_10', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' }
         ]
       }
     },
     {
       id: 18,
-      title: '実践13：画面操作でドットを操作しよう',
-      summary: '「画面画素数」→「画面操作」→「画面完成」→「画面」をつなぎ、上下左右ピンにプッシュボタンをつないでドットを動かしましょう！',
-      hint: '「画面操作」と「画面移動」の両方を「画面完成」の入力1・入力2につなぐとミニゲームも作れます！',
+      title: '実践13：操作オブジェクト＋キーボード＋オブジェクト接触！',
+      summary: 'オブジェクトタイプ「1」の操作オブジェクトに「キーボード」ブロックをつないで動かし、「オブジェクト接触」で2つのオブジェクトの当たり判定を作ってみましょう！',
+      hint: '「キーボード」は右下設定で好きなキーを指定でき、押している間だけ電力が発生します。「オブジェクト接触」はA・Bが重なると電力が発生します！',
       check: (sim) => {
-        const hasCtrl = sim.blocks.some((b) => b.type === 'scr_ctrl');
+        const hasObj = sim.blocks.some((b) => b.type === 'scr_obj_create');
         const hasDisp = sim.blocks.some(
           (b) =>
             b.type === 'scr_display' &&
             b.state.screenData &&
             b.state.screenData.layers.some((l) => l.kind === 'pixel')
         );
-        return hasCtrl && hasDisp;
+        return hasObj && hasDisp;
       },
       solution: {
         blocks: [
-          { id: 'b_1', type: 'power', x: 20, y: 100 },
-          { id: 'b_2', type: 'scr_prep', x: 140, y: 96 },
-          { id: 'b_3', type: 'scr_bg', x: 280, y: 94, state: { bgColor: '#14532d' } },
-          { id: 'b_4', type: 'scr_res', x: 430, y: 94, state: { res: 9 } },
-          { id: 'b_5', type: 'button', x: 430, y: 190 },
-          { id: 'b_6', type: 'button', x: 430, y: 260 },
-          { id: 'b_7', type: 'scr_ctrl', x: 600, y: 120, state: { color: '#38bdf8', size: 1, x: 4, y: 4, stepTick: 0 } },
-          { id: 'b_8', type: 'scr_compose', x: 760, y: 120 },
-          { id: 'b_9', type: 'scr_display', x: 920, y: 70 }
+          { id: 'b_1', type: 'power', x: 20, y: 90 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 86 },
+          { id: 'b_3', type: 'scr_bg', x: 280, y: 84, state: { bgColor: '#14532d' } },
+          { id: 'b_4', type: 'scr_res', x: 430, y: 84, state: { res: 12 } },
+          { id: 'b_5', type: 'number_val', x: 430, y: 180, state: { value: 1 } },
+          { id: 'b_6', type: 'keyboard_key', x: 430, y: 265, state: { key: 'ArrowLeft' } },
+          { id: 'b_7', type: 'keyboard_key', x: 430, y: 350, state: { key: 'ArrowRight' } },
+          { id: 'b_8', type: 'scr_obj_create', x: 600, y: 80, state: { objName: 'player', objType: 1, color: '#38bdf8', effColor: '#38bdf8', size: 2, x: 5, y: 5, stepTick: -10 } },
+          { id: 'b_9', type: 'scr_obj', x: 830, y: 120, state: { objectName: 'player' } },
+          { id: 'b_10', type: 'scr_compose', x: 1020, y: 120 },
+          { id: 'b_11', type: 'scr_display', x: 1180, y: 70 }
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
           { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' },
-          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_7', toPin: 'left' },
-          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'right' },
-          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_8', toPin: 'in1' },
-          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_9', toPin: 'in' }
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
+          { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_8', toPin: 'objType' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_8', toPin: 'left' },
+          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_8', toPin: 'right' },
+          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in1' },
+          { fromBlockId: 'b_10', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' }
         ]
       }
     },
@@ -736,52 +753,57 @@
     },
     {
       id: 'screen_minigame_machine',
-      name: '🎮 色切替＆画面操作＋自動移動ミニゲーム機',
-      description: '値切替(SEL)で背景色を変え、操作ブロックで自機ドットを動かしながら敵ドット（跳ね返り）を重ねて表示する複合画面マシン（コメント解説付き）。',
+      name: '🎮 オブジェクト接触＆操作＋移動ミニゲーム機 (v2.9.8)',
+      description: 'オブジェクト作成(操作タイプ1＆移動タイプ2)＋オブジェクト＋オブジェクト接触(当たり判定LED)＋画面画素数16×16を使った最新ミニゲーム機（コメント解説付き）。',
       data: {
         blocks: [
-          { id: 'b_c1', type: 'comment_box', x: 20, y: 15, state: { comment: '①スイッチ＋値切替(SEL)で背景色を切替！' } },
-          { id: 'b_1', type: 'power', x: 20, y: 120 },
-          { id: 'b_2', type: 'scr_prep', x: 140, y: 116 },
-          { id: 'b_3', type: 'color_val', x: 20, y: 210, state: { color: '#0f172a' } },
-          { id: 'b_4', type: 'color_val', x: 20, y: 290, state: { color: '#3b0764' } },
-          { id: 'b_5', type: 'switch', x: 20, y: 370, state: { on: false } },
-          { id: 'b_6', type: 'selector_val', x: 165, y: 240 },
-          { id: 'b_7', type: 'scr_bg', x: 320, y: 120 },
+          { id: 'b_c1', type: 'comment_box', x: 20, y: 10, state: { comment: '①画面準備→背景→画素数(16×16)を作成' } },
+          { id: 'b_1', type: 'power', x: 20, y: 110 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 106 },
+          { id: 'b_3', type: 'scr_bg', x: 280, y: 100, state: { bgColor: '#0f172a' } },
+          { id: 'b_4', type: 'number_val', x: 280, y: 200, state: { value: 16 } },
+          { id: 'b_5', type: 'scr_res', x: 430, y: 100, state: { res: 16 } },
 
-          { id: 'b_c2', type: 'comment_box', x: 320, y: 15, state: { comment: '②画素数11×11に自機(操作)と敵(移動)を配置' } },
-          { id: 'b_8', type: 'number_val', x: 320, y: 220, state: { value: 11 } },
-          { id: 'b_9', type: 'scr_res', x: 480, y: 130 },
-          { id: 'b_10', type: 'ctrl_pad', x: 470, y: 240 },
-          { id: 'b_11', type: 'color_val', x: 480, y: 395, state: { color: '#38bdf8' } },
-          { id: 'b_12', type: 'scr_ctrl', x: 660, y: 190 },
-          { id: 'b_13', type: 'color_val', x: 660, y: 10, state: { color: '#facc15' } },
-          { id: 'b_14', type: 'scr_move', x: 660, y: 80, state: { color: '#facc15', effColor: '#facc15', size: 1, pattern: 'bounce', x: 1, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
+          { id: 'b_c2', type: 'comment_box', x: 430, y: 10, state: { comment: '②自機(型1:操作)と敵(型2:移動)を作成' } },
+          { id: 'b_6', type: 'number_val', x: 430, y: 200, state: { value: 1 } },
+          { id: 'b_7', type: 'number_val', x: 430, y: 280, state: { value: 2 } },
+          { id: 'b_8', type: 'ctrl_pad', x: 260, y: 310 },
+          { id: 'b_9', type: 'color_val', x: 430, y: 360, state: { color: '#38bdf8' } },
+          { id: 'b_10', type: 'color_val', x: 430, y: 440, state: { color: '#facc15' } },
+          { id: 'b_11', type: 'scr_obj_create', x: 610, y: 80, state: { objName: 'player', objType: 1, color: '#38bdf8', effColor: '#38bdf8', size: 2, x: 7, y: 7, stepTick: -10 } },
+          { id: 'b_12', type: 'scr_obj_create', x: 610, y: 320, state: { objName: 'enemy', objType: 2, color: '#facc15', effColor: '#facc15', size: 2, pattern: 'bounce', x: 1, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
 
-          { id: 'b_c3', type: 'comment_box', x: 850, y: 15, state: { comment: '③画面完成で2つの動きを合成して表示！' } },
-          { id: 'b_15', type: 'scr_compose', x: 840, y: 140 },
-          { id: 'b_16', type: 'scr_display', x: 1010, y: 110 }
+          { id: 'b_c3', type: 'comment_box', x: 840, y: 10, state: { comment: '③オブジェクトを画面完成＆接触判定へ接続！' } },
+          { id: 'b_13', type: 'scr_obj', x: 840, y: 110, state: { objectName: 'player' } },
+          { id: 'b_14', type: 'scr_obj', x: 840, y: 220, state: { objectName: 'enemy' } },
+          { id: 'b_15', type: 'scr_obj_hit', x: 840, y: 340 },
+          { id: 'b_16', type: 'led', x: 1040, y: 350 },
+          { id: 'b_17', type: 'scr_compose', x: 1030, y: 120 },
+          { id: 'b_18', type: 'scr_display', x: 1190, y: 80 }
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_6', toPin: 'a' },
-          { fromBlockId: 'b_4', fromPin: 'col', toBlockId: 'b_6', toPin: 'b' },
-          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'sel' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' },
-          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'col' },
-          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_9', toPin: 'in' },
-          { fromBlockId: 'b_8', fromPin: 'val', toBlockId: 'b_9', toPin: 'num' },
-          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_12', toPin: 'in' },
-          { fromBlockId: 'b_11', fromPin: 'col', toBlockId: 'b_12', toPin: 'col' },
-          { fromBlockId: 'b_10', fromPin: 'up', toBlockId: 'b_12', toPin: 'up' },
-          { fromBlockId: 'b_10', fromPin: 'down', toBlockId: 'b_12', toPin: 'down' },
-          { fromBlockId: 'b_10', fromPin: 'left', toBlockId: 'b_12', toPin: 'left' },
-          { fromBlockId: 'b_10', fromPin: 'right', toBlockId: 'b_12', toPin: 'right' },
-          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_14', toPin: 'in' },
-          { fromBlockId: 'b_13', fromPin: 'col', toBlockId: 'b_14', toPin: 'col' },
-          { fromBlockId: 'b_14', fromPin: 'out', toBlockId: 'b_15', toPin: 'in1' },
-          { fromBlockId: 'b_12', fromPin: 'out', toBlockId: 'b_15', toPin: 'in2' },
-          { fromBlockId: 'b_15', fromPin: 'out', toBlockId: 'b_16', toPin: 'in' }
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
+          { fromBlockId: 'b_4', fromPin: 'val', toBlockId: 'b_5', toPin: 'num' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' },
+          { fromBlockId: 'b_6', fromPin: 'val', toBlockId: 'b_11', toPin: 'objType' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_11', toPin: 'sizeNum' },
+          { fromBlockId: 'b_9', fromPin: 'col', toBlockId: 'b_11', toPin: 'col' },
+          { fromBlockId: 'b_8', fromPin: 'up', toBlockId: 'b_11', toPin: 'up' },
+          { fromBlockId: 'b_8', fromPin: 'down', toBlockId: 'b_11', toPin: 'down' },
+          { fromBlockId: 'b_8', fromPin: 'left', toBlockId: 'b_11', toPin: 'left' },
+          { fromBlockId: 'b_8', fromPin: 'right', toBlockId: 'b_11', toPin: 'right' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_12', toPin: 'in' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_12', toPin: 'objType' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_12', toPin: 'sizeNum' },
+          { fromBlockId: 'b_10', fromPin: 'col', toBlockId: 'b_12', toPin: 'col' },
+          { fromBlockId: 'b_13', fromPin: 'out', toBlockId: 'b_17', toPin: 'in1' },
+          { fromBlockId: 'b_14', fromPin: 'out', toBlockId: 'b_17', toPin: 'in2' },
+          { fromBlockId: 'b_17', fromPin: 'out', toBlockId: 'b_18', toPin: 'in' },
+          { fromBlockId: 'b_13', fromPin: 'out', toBlockId: 'b_15', toPin: 'objA' },
+          { fromBlockId: 'b_14', fromPin: 'out', toBlockId: 'b_15', toPin: 'objB' },
+          { fromBlockId: 'b_15', fromPin: 'hit', toBlockId: 'b_16', toPin: 'in' }
         ]
       }
     },

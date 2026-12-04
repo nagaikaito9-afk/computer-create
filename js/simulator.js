@@ -12,10 +12,79 @@
       this.blocks = [];
       this.wires = []; // { id, fromBlockId, fromPin, toBlockId, toPin }
       this.variables = new Map(); // varName -> { value, creatorBlockId }
+      this.screenObjects = new Map(); // objName -> { creatorBlockId, name, objType, bgColor, res, baseLayers, color, size, x, y, text, pattern }
+      this.pressedKeys = new Set(); // 正規化済み押下中キー
       this.nextId = 1;
       this.tick = 0;
       this.soundEnabled = true;
       this.audioCtx = null;
+    }
+
+    normalizeKeyName(rawKey) {
+      if (!rawKey) return '';
+      const k = String(rawKey).trim();
+      if (k === ' ' || k.toLowerCase() === 'space' || k.toLowerCase() === 'spacebar') return 'space';
+      return k.toLowerCase();
+    }
+
+    setKeyPressed(rawKey, isPressed) {
+      const k = this.normalizeKeyName(rawKey);
+      if (!k) return;
+      if (isPressed) this.pressedKeys.add(k);
+      else this.pressedKeys.delete(k);
+    }
+
+    isKeyPressed(rawKey) {
+      const k = this.normalizeKeyName(rawKey);
+      return !!k && this.pressedKeys.has(k);
+    }
+
+    clearPressedKeys() {
+      this.pressedKeys.clear();
+    }
+
+    upsertScreenObject(name, data) {
+      if (!name) return;
+      this.screenObjects.set(name, data);
+    }
+
+    getScreenObject(name) {
+      return this.screenObjects.get(name) || null;
+    }
+
+    getScreenObjectNames() {
+      return Array.from(this.screenObjects.keys());
+    }
+
+    deleteScreenObjectByCreator(creatorBlockId, objName) {
+      if (objName && this.screenObjects.has(objName)) {
+        const entry = this.screenObjects.get(objName);
+        if (entry && entry.creatorBlockId === creatorBlockId) {
+          this.screenObjects.delete(objName);
+        }
+      }
+      Array.from(this.screenObjects.entries()).forEach(([k, v]) => {
+        if (v && v.creatorBlockId === creatorBlockId) {
+          this.screenObjects.delete(k);
+        }
+      });
+    }
+
+    /**
+     * 指定オブジェクト名に対して「表示電力 (showPwr)」ピンが接続されているオブジェクトブロックを返す
+     */
+    getObjectVisibilityController(objName, excludeBlockId) {
+      if (!objName) return null;
+      for (let i = 0; i < this.blocks.length; i++) {
+        const b = this.blocks[i];
+        if (b.type !== 'scr_obj') continue;
+        if (excludeBlockId && b.id === excludeBlockId) continue;
+        if (b.state && b.state.objectName === objName) {
+          const hasWire = this.wires.some((w) => w.toBlockId === b.id && w.toPin === 'showPwr');
+          if (hasWire) return b;
+        }
+      }
+      return null;
     }
 
     ensureVariable(name, creatorBlockId) {
@@ -79,6 +148,7 @@
       this.blocks = [];
       this.wires = [];
       this.variables.clear();
+      this.screenObjects.clear();
       this.nextId = 1;
       this.tick = 0;
     }
@@ -118,6 +188,9 @@
       if (target) {
         if (target.type === 'var_create') {
           this.deleteVariableByCreator(target.id, target.state && target.state.varName);
+        }
+        if (target.type === 'scr_obj_create') {
+          this.deleteScreenObjectByCreator(target.id, target.state && target.state.lastRegisteredName);
         }
         const def = global.ComputerCreate.BLOCK_MAP[target.type];
         if (def && def.category === 'online') {
@@ -197,9 +270,28 @@
         return { ok: false, reason: '変数内容変更の「変数」ピンには「変数」ブロックを接続してください' };
       }
 
-      // 画面文字表示と画面画素数は接続禁止
-      if ((ft === 'scr_res' && tt === 'scr_text') || (ft === 'scr_text' && tt === 'scr_res')) {
-        return { ok: false, reason: '画面文字表示ブロックと画面画素数ブロックは接続できません' };
+      // 画面オブジェクト作成の「画素(in)」ピンは画面画素数へ接続
+      if (tt === 'scr_obj_create' && toPin === 'in' && ft !== 'scr_res' && !passThrough.includes(ft)) {
+        return { ok: false, reason: 'オブジェクト作成ブロックは「画面画素数」に接続してください' };
+      }
+
+      // 同じオブジェクト名を持つオブジェクトブロックの表示電力(showPwr)は1個のみ設定可能
+      if (tt === 'scr_obj' && toPin === 'showPwr') {
+        const objName = toB.state && toB.state.objectName ? String(toB.state.objectName).trim() : '';
+        if (objName) {
+          const existingCtrl = this.getObjectVisibilityController(objName, toB.id);
+          if (existingCtrl) {
+            return {
+              ok: false,
+              reason: `オブジェクト「${objName}」の表示/非表示は1つのオブジェクトブロックにしか設定できません`
+            };
+          }
+        }
+      }
+
+      // オブジェクト接触のA・Bピンにはオブジェクトブロックを接続
+      if (tt === 'scr_obj_hit' && (toPin === 'objA' || toPin === 'objB') && ft !== 'scr_obj' && !passThrough.includes(ft)) {
+        return { ok: false, reason: 'オブジェクト接触ブロックには「オブジェクト」ブロックを接続してください' };
       }
 
       if (tt === 'scr_bg' && toPin === 'in' && ft !== 'scr_prep' && !passThrough.includes(ft)) {
@@ -208,19 +300,13 @@
       if (tt === 'scr_res' && toPin === 'in' && ft !== 'scr_bg' && !passThrough.includes(ft)) {
         return { ok: false, reason: '画面画素数ブロックは「画面背景」に接続してください' };
       }
-      if (tt === 'scr_text' && toPin === 'in' && ft !== 'scr_bg' && !passThrough.includes(ft)) {
-        return { ok: false, reason: '画面文字表示ブロックは「画面背景」に接続してください' };
-      }
-      if ((tt === 'scr_ctrl' || tt === 'scr_move') && toPin === 'in' && ft !== 'scr_res' && !passThrough.includes(ft)) {
-        return { ok: false, reason: '画面操作・画面移動ブロックは「画面画素数」に接続してください' };
-      }
       if (tt === 'scr_image' && toPin === 'in' && ft !== 'scr_prep' && !passThrough.includes(ft)) {
-        return { ok: false, reason: '画像ブロックは「画面準備」に接続してください' };
+        return { ok: false, reason: '画面画像ブロックは「画面準備」に接続してください' };
       }
       if (tt === 'scr_compose') {
-        const allowed = ['scr_bg', 'scr_text', 'scr_ctrl', 'scr_move', 'scr_image', 'buffer', 'blocker', 'selector_val', 'branch_if', 'var_ref', 'net_recv'];
+        const allowed = ['scr_bg', 'scr_obj', 'scr_image', 'buffer', 'blocker', 'selector_val', 'branch_if', 'var_ref', 'net_recv'];
         if (!allowed.includes(ft)) {
-          return { ok: false, reason: '画面完成ブロックには画面背景・文字表示・操作・移動・画面画像ブロックを接続してください' };
+          return { ok: false, reason: '画面完成ブロックには画面背景・オブジェクト・画面画像ブロックを接続してください' };
         }
       }
       if (tt === 'scr_display' && toPin === 'in' && ft !== 'scr_compose' && !passThrough.includes(ft)) {
