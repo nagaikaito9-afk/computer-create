@@ -830,3 +830,101 @@ body {
   font-weight: 600;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
 }
+
+/* iPad・スマホ 超完全タッチ対応 */
+html, body {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#circuitCanvas {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mobile-only-btn {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .toolbar-group {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .btn, .select-input {
+    padding: 6px 9px;
+    font-size: 0.78rem;
+  }
+
+  .palette {
+    width: 270px;
+  }
+
+  .inspector-floating {
+    width: 270px;
+    max-height: 280px;
+    bottom: 42px;
+    right: 10px;
+  }
+}
+
+@media (max-width: 820px) {
+  .mobile-only-btn {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .workspace {
+    position: relative;
+  }
+
+  .palette {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(82vw, 300px);
+    z-index: 45;
+    transform: translateX(-105%);
+    transition: transform 0.2s ease;
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.55);
+  }
+
+  .palette.mobile-open {
+    transform: translateX(0);
+  }
+
+  .bottom-hint {
+    font-size: 0.7rem;
+    gap: 8px;
+    padding: 5px 8px;
+    flex-wrap: wrap;
+  }
+
+  .inspector-floating {
+    width: min(88vw, 290px);
+    max-height: 220px;
+    bottom: 54px;
+    right: 8px;
+    padding: 9px 10px;
+  }
+
+  .context-menu button {
+    padding: 11px 16px;
+    font-size: 0.92rem;
+  }
+}

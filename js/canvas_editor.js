@@ -55,9 +55,13 @@
 
       // 右クリック長押し範囲選択マーキー
       this.rightDrag = null;
-      // タッチ操作状態（ピンチズーム＆長押しメニュー）
+      // タッチ操作状態（ピンチズーム＆ダブルタップ右クリック＆長押し範囲選択/ロック枠）
       this.touchPinch = null;
       this.longPressTimer = null;
+      this.lastTap = null;             // { time, sx, sy }
+      this.tapCandidate = null;        // { time, sx, sy, moved }
+      this.touchRightGesture = null;   // { startWX, startWY, curWX, curWY, startSX, startSY, startClientX, startClientY, lastClientX, lastClientY, longPressReady, moved }
+      this.touchRightHoldTimer = null;
 
       this.wiringStart = null; // { blockId, pinId, side: 'out' | 'in' }
       this.mouseWorldX = 0;
@@ -513,6 +517,103 @@
       this.panning = false;
     }
 
+    _finishRightClickGesture(rd, clientX, clientY) {
+      if (rd.moved) {
+        const minX = Math.min(rd.startWX, rd.curWX);
+        const maxX = Math.max(rd.startWX, rd.curWX);
+        const minY = Math.min(rd.startWY, rd.curWY);
+        const maxY = Math.max(rd.startWY, rd.curWY);
+
+        if (this.rightClickMode === 'lock') {
+          // ロック枠モード：ドラッグ範囲に赤いアニメーションロック枠を作成
+          const rw = maxX - minX;
+          const rh = maxY - minY;
+          if (rw >= 20 && rh >= 20) {
+            if (typeof this.callbacks.onBeforeAction === 'function') {
+              this.callbacks.onBeforeAction();
+            }
+            this.addLockZone(minX, minY, rw, rh);
+            this._notifyChange('🔒 ロック枠を設置しました');
+          }
+          return;
+        }
+
+        // 範囲選択モード：範囲内のブロックをすべて選択してメニュー表示
+        this.selectedBlockIds.clear();
+        const hits = [];
+        this.sim.blocks.forEach((b) => {
+          const def = global.ComputerCreate.BLOCK_MAP[b.type];
+          if (b.x + def.width >= minX && b.x <= maxX && b.y + def.height >= minY && b.y <= maxY) {
+            if (!this.isPointLocked(b.x + def.width / 2, b.y + def.height / 2)) {
+              this.selectedBlockIds.add(b.id);
+              hits.push(b);
+            }
+          }
+        });
+        this.selectedBlockId = hits.length === 1 ? hits[0].id : null;
+        this.selectedWireId = null;
+        if (hits.length > 0 && typeof this.callbacks.onContextMenu === 'function') {
+          this.callbacks.onContextMenu({
+            clientX,
+            clientY,
+            blocks: hits,
+            block: hits.length === 1 ? hits[0] : null,
+            wire: null,
+            lockZone: null
+          });
+        }
+        return;
+      }
+
+      // 単体右クリック：ロック枠上なら解除メニュー優先
+      const lz = this.findLockZoneAt(rd.startWX, rd.startWY);
+      if (lz) {
+        if (typeof this.callbacks.onContextMenu === 'function') {
+          this.callbacks.onContextMenu({
+            clientX,
+            clientY,
+            blocks: null,
+            block: null,
+            wire: null,
+            lockZone: lz
+          });
+        }
+        return;
+      }
+
+      // 通常の単体右クリックメニュー
+      const blk = this.findBlockAt(rd.startWX, rd.startWY);
+      const wire = blk ? null : this.findWireAt(rd.startWX, rd.startWY);
+      if (blk) {
+        if (!this.selectedBlockIds.has(blk.id)) {
+          this.selectedBlockIds.clear();
+          this.selectedBlockIds.add(blk.id);
+        }
+        this.selectedBlockId = blk.id;
+        this.selectedWireId = null;
+        if (typeof this.callbacks.onSelectionChange === 'function') {
+          this.callbacks.onSelectionChange(blk);
+        }
+      } else if (wire) {
+        this.selectedWireId = wire.id;
+        this.selectedBlockId = null;
+        this.selectedBlockIds.clear();
+      }
+      const multiBlocks = blk && this.selectedBlockIds.size > 1
+        ? Array.from(this.selectedBlockIds).map((id) => this.sim.getBlock(id)).filter(Boolean)
+        : null;
+      if ((blk || wire) && typeof this.callbacks.onContextMenu === 'function') {
+        this.callbacks.onContextMenu({
+          clientX,
+          clientY,
+          blocks: multiBlocks,
+          block: blk,
+          wire: wire,
+          lockZone: null
+        });
+      }
+    }
+
     _bindEvents() {
       // ブラウザ標準右クリックメニューを抑止（mouseup側で単体メニューor範囲選択メニューを表示）
       this.canvas.addEventListener('contextmenu', (e) => {
@@ -575,123 +676,44 @@
         if (this.rightDrag && e.button === 2) {
           const rd = this.rightDrag;
           this.rightDrag = null;
-
-          if (rd.moved) {
-            const minX = Math.min(rd.startWX, rd.curWX);
-            const maxX = Math.max(rd.startWX, rd.curWX);
-            const minY = Math.min(rd.startWY, rd.curWY);
-            const maxY = Math.max(rd.startWY, rd.curWY);
-
-            if (this.rightClickMode === 'lock') {
-              // ロック枠モード：ドラッグ範囲に赤いアニメーションロック枠を作成
-              const rw = maxX - minX;
-              const rh = maxY - minY;
-              if (rw >= 20 && rh >= 20) {
-                if (typeof this.callbacks.onBeforeAction === 'function') {
-                  this.callbacks.onBeforeAction();
-                }
-                this.addLockZone(minX, minY, rw, rh);
-                this._notifyChange('🔒 ロック枠を設置しました');
-              }
-              return;
-            }
-
-            // 範囲選択モード：範囲内のブロックをすべて選択してメニュー表示
-            this.selectedBlockIds.clear();
-            const hits = [];
-            this.sim.blocks.forEach((b) => {
-              const def = global.ComputerCreate.BLOCK_MAP[b.type];
-              if (b.x + def.width >= minX && b.x <= maxX && b.y + def.height >= minY && b.y <= maxY) {
-                if (!this.isPointLocked(b.x + def.width / 2, b.y + def.height / 2)) {
-                  this.selectedBlockIds.add(b.id);
-                  hits.push(b);
-                }
-              }
-            });
-            this.selectedBlockId = hits.length === 1 ? hits[0].id : null;
-            this.selectedWireId = null;
-            if (hits.length > 0 && typeof this.callbacks.onContextMenu === 'function') {
-              this.callbacks.onContextMenu({
-                clientX: e.clientX,
-                clientY: e.clientY,
-                blocks: hits,
-                block: hits.length === 1 ? hits[0] : null,
-                wire: null,
-                lockZone: null
-              });
-            }
-          } else {
-            // 単体右クリック：ロック枠上なら解除メニュー優先
-            const lz = this.findLockZoneAt(rd.startWX, rd.startWY);
-            if (lz) {
-              if (typeof this.callbacks.onContextMenu === 'function') {
-                this.callbacks.onContextMenu({
-                  clientX: e.clientX,
-                  clientY: e.clientY,
-                  blocks: null,
-                  block: null,
-                  wire: null,
-                  lockZone: lz
-                });
-              }
-              return;
-            }
-
-            // 通常の単体右クリックメニュー
-            const blk = this.findBlockAt(rd.startWX, rd.startWY);
-            const wire = blk ? null : this.findWireAt(rd.startWX, rd.startWY);
-            if (blk) {
-              if (!this.selectedBlockIds.has(blk.id)) {
-                this.selectedBlockIds.clear();
-                this.selectedBlockIds.add(blk.id);
-              }
-              this.selectedBlockId = blk.id;
-              this.selectedWireId = null;
-              if (typeof this.callbacks.onSelectionChange === 'function') {
-                this.callbacks.onSelectionChange(blk);
-              }
-            } else if (wire) {
-              this.selectedWireId = wire.id;
-              this.selectedBlockId = null;
-              this.selectedBlockIds.clear();
-            }
-            const multiBlocks = blk && this.selectedBlockIds.size > 1
-              ? Array.from(this.selectedBlockIds).map((id) => this.sim.getBlock(id)).filter(Boolean)
-              : null;
-            if (typeof this.callbacks.onContextMenu === 'function') {
-              this.callbacks.onContextMenu({
-                clientX: e.clientX,
-                clientY: e.clientY,
-                blocks: multiBlocks,
-                block: blk,
-                wire: wire,
-                lockZone: null
-              });
-            }
-          }
+          this._finishRightClickGesture(rd, e.clientX, e.clientY);
           return;
         }
 
         this._handlePrimaryUp(false);
       });
 
-      // iPad・スマホ完全タッチ操作（1本指移動/配線/長押しメニュー、2本指ピンチズーム＆パン）
+      // iPad・スマホ超完全タッチ操作
+      // ・1本指: 移動 / 配線 / スライダー / ボタン操作
+      // ・ダブルタップ: 右クリック判定（メニュー表示・ロック枠解除）
+      // ・ダブルタップ後にそのまま長押し＆ドラッグ: 範囲選択 / ロック枠作成
+      // ・2本指: ピンチズーム＆パン
       const clearLongPress = () => {
         if (this.longPressTimer) {
           clearTimeout(this.longPressTimer);
           this.longPressTimer = null;
         }
       };
+      const clearTouchRightHold = () => {
+        if (this.touchRightHoldTimer) {
+          clearTimeout(this.touchRightHoldTimer);
+          this.touchRightHoldTimer = null;
+        }
+      };
 
       this.canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         clearLongPress();
+        clearTouchRightHold();
         const rect = this.canvas.getBoundingClientRect();
 
         if (e.touches.length === 2) {
           this.draggingBlock = null;
           this.wiringStart = null;
           this.panning = false;
+          this.touchRightGesture = null;
+          this.tapCandidate = null;
+          this.lastTap = null;
           const t0 = e.touches[0];
           const t1 = e.touches[1];
           const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
@@ -710,27 +732,82 @@
           const sy = t.clientY - rect.top;
           const startClientX = t.clientX;
           const startClientY = t.clientY;
+          const now = Date.now();
 
+          // ダブルタップ判定（380ms以内・38px以内）→ 右クリック判定モードへ
+          if (
+            this.lastTap &&
+            (now - this.lastTap.time) <= 380 &&
+            Math.hypot(sx - this.lastTap.sx, sy - this.lastTap.sy) <= 38
+          ) {
+            this.lastTap = null;
+            this.tapCandidate = null;
+            const w = this.screenToWorld(sx, sy);
+            this.touchRightGesture = {
+              startWX: w.x,
+              startWY: w.y,
+              curWX: w.x,
+              curWY: w.y,
+              startSX: sx,
+              startSY: sy,
+              startClientX: startClientX,
+              startClientY: startClientY,
+              lastClientX: startClientX,
+              lastClientY: startClientY,
+              longPressReady: false,
+              moved: false
+            };
+
+            // ダブルタップ後にそのまま長押し（250ms）で範囲選択/ロック枠モード準備完了
+            this.touchRightHoldTimer = setTimeout(() => {
+              if (!this.touchRightGesture) return;
+              this.touchRightGesture.longPressReady = true;
+              if (navigator && typeof navigator.vibrate === 'function') {
+                try { navigator.vibrate(18); } catch (_) { /* ignore */ }
+              }
+            }, 250);
+            return;
+          }
+
+          // 1回目のタップ候補を記録
+          this.tapCandidate = { time: now, sx, sy, moved: false };
           this._handlePrimaryDown(sx, sy, true);
 
-          // 長押し（520ms）でコンテキストメニュー表示
+          // 補助：単発長押し（560ms）でもメニュー＆ロック枠解除を開けるように維持
           this.longPressTimer = setTimeout(() => {
-            if (this.dragMoved || this.wiringStart || this.activeSlider) return;
+            if (this.dragMoved || this.wiringStart || this.activeSlider || this.touchRightGesture) return;
             const w = this.screenToWorld(sx, sy);
+            const lz = this.findLockZoneAt(w.x, w.y);
+            if (lz && typeof this.callbacks.onContextMenu === 'function') {
+              this.draggingBlock = null;
+              this.panning = false;
+              this.tapCandidate = null;
+              this.callbacks.onContextMenu({
+                clientX: startClientX,
+                clientY: startClientY,
+                blocks: null,
+                block: null,
+                wire: null,
+                lockZone: lz
+              });
+              return;
+            }
             const blk = this.findBlockAt(w.x, w.y);
             const wire = blk ? null : this.findWireAt(w.x, w.y);
             if ((blk || wire) && typeof this.callbacks.onContextMenu === 'function') {
               this.draggingBlock = null;
               this.panning = false;
+              this.tapCandidate = null;
               this.callbacks.onContextMenu({
                 clientX: startClientX,
                 clientY: startClientY,
                 blocks: null,
                 block: blk,
-                wire: wire
+                wire: wire,
+                lockZone: null
               });
             }
-          }, 520);
+          }, 560);
         }
       }, { passive: false });
 
@@ -740,6 +817,7 @@
 
         if (e.touches.length === 2 && this.touchPinch) {
           clearLongPress();
+          clearTouchRightHold();
           const t0 = e.touches[0];
           const t1 = e.touches[1];
           const newDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
@@ -756,6 +834,26 @@
           const t = e.touches[0];
           const sx = t.clientX - rect.left;
           const sy = t.clientY - rect.top;
+
+          // ダブルタップ右クリックジェスチャー中（長押しドラッグで範囲選択／ロック枠）
+          if (this.touchRightGesture) {
+            const g = this.touchRightGesture;
+            const w = this.screenToWorld(sx, sy);
+            g.curWX = w.x;
+            g.curWY = w.y;
+            g.lastClientX = t.clientX;
+            g.lastClientY = t.clientY;
+            if (Math.hypot(sx - g.startSX, sy - g.startSY) > 8) {
+              g.longPressReady = true;
+              g.moved = true;
+              clearTouchRightHold();
+            }
+            return;
+          }
+
+          if (this.tapCandidate && Math.hypot(sx - this.tapCandidate.sx, sy - this.tapCandidate.sy) > 12) {
+            this.tapCandidate.moved = true;
+          }
           if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 8) {
             clearLongPress();
           }
@@ -765,8 +863,25 @@
 
       const onTouchEnd = (e) => {
         clearLongPress();
+        clearTouchRightHold();
         if (e.touches.length < 2) this.touchPinch = null;
         if (e.touches.length === 0) {
+          if (this.touchRightGesture) {
+            const g = this.touchRightGesture;
+            this.touchRightGesture = null;
+            this._finishRightClickGesture(g, g.lastClientX, g.lastClientY);
+            return;
+          }
+
+          if (this.tapCandidate) {
+            const cand = this.tapCandidate;
+            this.tapCandidate = null;
+            if (!cand.moved && (Date.now() - cand.time) <= 320) {
+              this.lastTap = { time: Date.now(), sx: cand.sx, sy: cand.sy };
+            } else {
+              this.lastTap = null;
+            }
+          }
           this._handlePrimaryUp(true);
         }
       };
@@ -864,12 +979,15 @@
         this._drawLockZone(ctx, this.lockZones[i]);
       }
 
-      // 右クリック長押し範囲選択／ロック枠プレビュー描画
-      if (this.rightDrag && this.rightDrag.moved) {
-        const rx = Math.min(this.rightDrag.startWX, this.rightDrag.curWX);
-        const ry = Math.min(this.rightDrag.startWY, this.rightDrag.curWY);
-        const rw = Math.abs(this.rightDrag.curWX - this.rightDrag.startWX);
-        const rh = Math.abs(this.rightDrag.curWY - this.rightDrag.startWY);
+      // 右クリック／ダブルタップ長押し 範囲選択・ロック枠プレビュー描画
+      const activeMarquee = (this.rightDrag && this.rightDrag.moved)
+        ? this.rightDrag
+        : (this.touchRightGesture && this.touchRightGesture.moved ? this.touchRightGesture : null);
+      if (activeMarquee) {
+        const rx = Math.min(activeMarquee.startWX, activeMarquee.curWX);
+        const ry = Math.min(activeMarquee.startWY, activeMarquee.curWY);
+        const rw = Math.abs(activeMarquee.curWX - activeMarquee.startWX);
+        const rh = Math.abs(activeMarquee.curWY - activeMarquee.startWY);
         const isLock = this.rightClickMode === 'lock';
         ctx.save();
         ctx.fillStyle = isLock ? 'rgba(239, 68, 68, 0.25)' : 'rgba(56, 189, 248, 0.16)';
@@ -878,6 +996,29 @@
         ctx.setLineDash([6 / this.zoom, 4 / this.zoom]);
         ctx.fillRect(rx, ry, rw, rh);
         ctx.strokeRect(rx, ry, rw, rh);
+        ctx.restore();
+      } else if (this.touchRightGesture && this.touchRightGesture.longPressReady) {
+        // タッチ：ダブルタップ長押し成立時のパルスリング表示
+        const g = this.touchRightGesture;
+        const isLock = this.rightClickMode === 'lock';
+        const pulse = (18 + Math.sin(this.animPhase * 0.45) * 4) / this.zoom;
+        ctx.save();
+        ctx.strokeStyle = isLock ? '#ef4444' : '#38bdf8';
+        ctx.fillStyle = isLock ? 'rgba(239, 68, 68, 0.18)' : 'rgba(56, 189, 248, 0.18)';
+        ctx.lineWidth = 2.5 / this.zoom;
+        ctx.beginPath();
+        ctx.arc(g.startWX, g.startWY, pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = `bold ${Math.round(12 / this.zoom)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isLock ? '#fca5a5' : '#bae6fd';
+        ctx.fillText(
+          isLock ? '🔒 ドラッグでロック枠' : '🖱️ ドラッグで範囲選択',
+          g.startWX,
+          g.startWY - pulse - 8 / this.zoom
+        );
         ctx.restore();
       }
 

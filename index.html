@@ -2,8 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>コンピュータークリエイト 2.8.2 - 論理回路＆コンピューター制作ゲーム</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>コンピュータークリエイト 2.8.3 - 論理回路＆コンピューター制作ゲーム</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,12 +12,13 @@
     <div class="brand">
       <span class="brand-icon">🖥️</span>
       <div>
-        <h1>コンピュータークリエイト <span class="ver-badge">2.8.2</span></h1>
+        <h1>コンピュータークリエイト <span class="ver-badge">2.8.3</span></h1>
         <span class="brand-sub">ブロック×電線×オンライン コンピューター制作</span>
       </div>
     </div>
 
     <div class="toolbar-group">
+      <button id="btnTogglePalette" class="btn btn-secondary mobile-only-btn" title="ブロック一覧の開閉">🧩 一覧</button>
       <button id="btnPlayPause" class="btn btn-primary" title="シミュレーション実行/一時停止">⏸️ 実行中</button>
       <button id="btnStep" class="btn btn-secondary" title="1ティックだけ進める">⏭️ 1ステップ</button>
       <button id="btnUndo" class="btn btn-secondary" title="行動を1つ戻す (Ctrl+Z / 最大5回)">↩️ 戻す</button>
@@ -111,8 +112,8 @@
       <div class="bottom-hint">
         <span><strong>配置:</strong> 左パレットからドラッグ</span>
         <span><strong>電線接続:</strong> ピン同士をドラッグ</span>
-        <span><strong>右クリック:</strong> メニュー（複製・削除）</span>
-        <span><strong>移動・拡大:</strong> 空白ドラッグ / ホイール</span>
+        <span><strong>右クリック/ダブルタップ:</strong> メニュー（ダブルタップ後長押しで範囲選択・ロック枠）</span>
+        <span><strong>移動・拡大:</strong> 空白ドラッグ / ホイール・2本指ピンチ</span>
         <span id="statusCounts" class="status-counts">ブロック: 0 / 電線: 0</span>
       </div>
     </main>

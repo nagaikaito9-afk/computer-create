@@ -60,6 +60,20 @@
         hideContextMenu();
       }
     });
+    window.addEventListener('touchstart', (e) => {
+      if (!contextMenu.classList.contains('hidden') && !contextMenu.contains(e.target)) {
+        hideContextMenu();
+      }
+    }, { passive: true });
+
+    // モバイル・タブレット用パレット開閉トグル
+    const paletteEl = document.querySelector('.palette');
+    const btnTogglePalette = document.getElementById('btnTogglePalette');
+    if (btnTogglePalette && paletteEl) {
+      btnTogglePalette.addEventListener('click', () => {
+        paletteEl.classList.toggle('mobile-open');
+      });
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') hideContextMenu();
@@ -279,6 +293,9 @@
           showInspector(drag.def, added);
           updateStatusCounts();
           showToast(`「${drag.def.name}」を配置しました`);
+          if (paletteEl && window.innerWidth <= 820) {
+            paletteEl.classList.remove('mobile-open');
+          }
         }
       }
     }
@@ -342,12 +359,14 @@
         showInspector(def, blk);
       },
       onContextMenu: ({ clientX, clientY, blocks, block, wire, lockZone }) => {
+        const menuLeft = Math.max(8, Math.min(window.innerWidth - 190, clientX));
+        const menuTop = Math.max(8, Math.min(window.innerHeight - 110, clientY));
         if (lockZone) {
           ctxTarget = { lockZone };
           ctxDuplicate.style.display = 'none';
           ctxDelete.textContent = '🔓 ロック枠を解除';
-          contextMenu.style.left = `${Math.min(window.innerWidth - 175, clientX)}px`;
-          contextMenu.style.top = `${Math.min(window.innerHeight - 95, clientY)}px`;
+          contextMenu.style.left = `${menuLeft}px`;
+          contextMenu.style.top = `${menuTop}px`;
           contextMenu.classList.remove('hidden');
           return;
         }
@@ -360,8 +379,8 @@
         ctxDuplicate.style.display = (isMulti || block) ? 'block' : 'none';
         ctxDuplicate.textContent = isMulti ? `📋 ${blocks.length}個を複製` : '📋 複製';
         ctxDelete.textContent = isMulti ? `🗑️ ${blocks.length}個を削除` : (block ? '🗑️ 削除' : '✂️ 電線を削除');
-        contextMenu.style.left = `${Math.min(window.innerWidth - 175, clientX)}px`;
-        contextMenu.style.top = `${Math.min(window.innerHeight - 95, clientY)}px`;
+        contextMenu.style.left = `${menuLeft}px`;
+        contextMenu.style.top = `${menuTop}px`;
         contextMenu.classList.remove('hidden');
       }
     });
