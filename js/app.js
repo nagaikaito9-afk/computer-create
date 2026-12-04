@@ -17,7 +17,12 @@
     const btnStep = document.getElementById('btnStep');
     const btnUndo = document.getElementById('btnUndo');
     const selectSpeed = document.getElementById('selectSpeed');
-    const selectTheme = document.getElementById('selectTheme');
+    const btnSettings = document.getElementById('btnSettings');
+    const settingsModal = document.getElementById('settingsModal');
+    const btnCloseSettings = document.getElementById('btnCloseSettings');
+    const btnSettingsDone = document.getElementById('btnSettingsDone');
+    const themeColorChoices = document.getElementById('themeColorChoices');
+    const wireColorChoices = document.getElementById('wireColorChoices');
     const selectRightClickMode = document.getElementById('selectRightClickMode');
     const chkLockTransparent = document.getElementById('chkLockTransparent');
     const btnTutorial = document.getElementById('btnTutorial');
@@ -709,24 +714,81 @@
       simIntervalMs = parseInt(selectSpeed.value, 10) || 70;
     });
 
-    // 3種背景テーマカラー切替（ダーク・ライト・サイバー）
+    // 設定モーダル（3種テーマカラー＆7種電流カラー）
     const THEME_KEY = 'computer_create_theme_v1';
+    const WIRE_COLOR_KEY = 'computer_create_wire_color_v1';
+    const THEME_LABELS = { dark: '🌌 ダーク', light: '☀️ ライト', cyber: '💚 サイバー' };
+    const WIRE_LABELS = {
+      green: '🟢 緑',
+      red: '🔴 赤',
+      blue: '🔵 青',
+      yellow: '🟡 黄色',
+      black: '⚫ 黒',
+      white: '⚪ 白',
+      purple: '🟣 紫'
+    };
+
     function applyTheme(themeName) {
       const valid = ['dark', 'light', 'cyber'].includes(themeName) ? themeName : 'dark';
       document.body.setAttribute('data-theme', valid);
       editor.setTheme(valid);
-      if (selectTheme) selectTheme.value = valid;
+      if (themeColorChoices) {
+        themeColorChoices.querySelectorAll('[data-theme-opt]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-theme-opt') === valid);
+        });
+      }
       try { localStorage.setItem(THEME_KEY, valid); } catch (e) {}
     }
-    if (selectTheme) {
-      selectTheme.addEventListener('change', () => {
-        applyTheme(selectTheme.value);
-        showToast(`テーマを「${selectTheme.options[selectTheme.selectedIndex].text}」に変更しました`);
+
+    function applyWireColor(colorKey) {
+      const valid = WIRE_LABELS[colorKey] ? colorKey : 'green';
+      editor.setWireColor(valid);
+      if (wireColorChoices) {
+        wireColorChoices.querySelectorAll('[data-wire-opt]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-wire-opt') === valid);
+        });
+      }
+      try { localStorage.setItem(WIRE_COLOR_KEY, valid); } catch (e) {}
+    }
+
+    if (btnSettings && settingsModal) {
+      btnSettings.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+      const closeSettings = () => settingsModal.classList.add('hidden');
+      if (btnCloseSettings) btnCloseSettings.addEventListener('click', closeSettings);
+      if (btnSettingsDone) btnSettingsDone.addEventListener('click', closeSettings);
+      settingsModal.addEventListener('click', (e) => {
+        if (e.target === settingsModal) closeSettings();
       });
     }
+
+    if (themeColorChoices) {
+      themeColorChoices.querySelectorAll('[data-theme-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.getAttribute('data-theme-opt');
+          applyTheme(val);
+          showToast(`テーマカラーを「${THEME_LABELS[val] || val}」に変更しました`);
+        });
+      });
+    }
+
+    if (wireColorChoices) {
+      wireColorChoices.querySelectorAll('[data-wire-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = btn.getAttribute('data-wire-opt');
+          applyWireColor(val);
+          showToast(`電流カラーを「${WIRE_LABELS[val] || val}」に変更しました`);
+        });
+      });
+    }
+
     let savedTheme = 'dark';
-    try { savedTheme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
+    let savedWireColor = 'green';
+    try {
+      savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
+      savedWireColor = localStorage.getItem(WIRE_COLOR_KEY) || 'green';
+    } catch (e) {}
     applyTheme(savedTheme);
+    applyWireColor(savedWireColor);
 
     if (selectRightClickMode) {
       selectRightClickMode.addEventListener('change', () => {

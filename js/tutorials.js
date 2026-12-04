@@ -295,7 +295,7 @@
       id: 16,
       title: '実践11：画面に文字を表示しよう（文字・数値・色ピン）',
       summary: '「画面文字表示」には「文字」「数値」「色」ブロックをそれぞれの専用ピンへ接続して表示内容・大きさ・色を指定します！',
-      hint: '電源→文字ブロック→画面文字表示(文字)とつなぎ、さらに数値ブロック(大きさ)・色ブロック(色)をつなぐと画面に表示されます。',
+      hint: '文字ブロックは電気不要！そのまま画面文字表示(文字)へつなぎ、数値ブロック(大きさ)・色ブロック(色)をつなぐと画面に表示されます。',
       check: (sim) => {
         return sim.blocks.some(
           (b) =>
@@ -319,7 +319,6 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_5', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
           { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_4', toPin: 'col' },
           { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
@@ -499,7 +498,7 @@
       id: 23,
       title: '実践18：オンライン一時チャット（文字＋電力で発言）',
       summary: '「オンライン一時チャット」は「文字」ブロックで発言内容（最大20文字）を決め、「電力」ピンへ電気を流すと発言します。履歴は最新10件のみ保存されます！',
-      hint: '電源→文字ブロック→一時チャット(文字)、さらに電源/ボタン→一時チャット(電力)をつなぐと発言が記録されます。',
+      hint: '文字ブロック(電気不要)→一時チャット(文字)、さらに電源/ボタン→一時チャット(電力)をつなぐと発言が記録されます。',
       check: (sim) => {
         return sim.blocks.some((b) => b.type === 'net_temp_chat' && Array.isArray(b.state.messages) && b.state.messages.length >= 1);
       },
@@ -512,7 +511,6 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'pwr' },
           { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'txt' }
@@ -594,7 +592,7 @@
       id: 27,
       title: '実践22：変数シリーズ①「変数作成」で変数を作ろう',
       summary: '「変数作成」に電源と文字ブロック(変数名)をつないで変数を作りましょう！このブロックを削除すると、作った変数も自動で削除されます。',
-      hint: '電源→文字ブロック(名前例: score)→変数作成(変数名)、さらに電源→変数作成(電源)へつなぎます。',
+      hint: '文字ブロック(電気不要・名前例: score)→変数作成(変数名)、さらに電源→変数作成(電源)へつなぎます。',
       check: (sim) => {
         return sim.blocks.some((b) => b.type === 'var_create' && b.state.active && b.state.varName);
       },
@@ -606,7 +604,6 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' }
         ]
       }
@@ -633,7 +630,6 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' },
           { fromBlockId: 'b_4', fromPin: 'val', toBlockId: 'b_6', toPin: 'target' },
           { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_6', toPin: 'val' },
@@ -651,9 +647,49 @@
     },
     {
       id: 30,
-      title: '実践25：コンピュータークリエイト 2.7 マスター！（最終ページ）',
-      summary: '全30ページ完走おめでとうございます！全78種ブロック（繰り返し回数指定・条件分岐・タイマー・配列/リスト・画像・数値→文字変換を含む）と3種テーマカラーを使って自由にコンピューターを制作しましょう！',
-      hint: 'チュートリアルは全30ページ固定です。いつでも「🎓 チュートリアル」ボタンから復習できます。',
+      title: '実践25：新ブロック群（繰り返し・条件分岐・タイマー・配列・画像・コピー）',
+      summary: '「繰り返し回数指定」「条件分岐 (IF)」「タイマー」「配列・リスト」「画像」「数値→文字変換」「バー (BAR)」「ブロック状態コピー」を使うと本格的なゲームやアプリが作れます！文字ブロックも数値と同様に電気不要でそのまま使えます。',
+      hint: '「ブロック状態コピー」を画面や画像、スイッチの出力ピンに繋ぐと、配線を隠したまま別場所に表示・操作できます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 31,
+      title: '【iPad・スマホ 1/2】基本タッチ操作・ピンチ拡大・一覧ボタン',
+      summary: 'iPad・スマホでは1本指ドラッグでブロックの配置・移動・ピン同士の電線接続・空白パンが行えます。2本指ピンチでボードを自由に拡大縮小でき、画面が狭いスマホでは左上の「🧩 一覧」ボタンからブロック一覧を開閉できます！',
+      hint: 'スイッチやバー、操作ブロックの上下左右ボタンも指でそのままタップ＆スライド操作できます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 32,
+      title: '【iPad・スマホ 2/2】2指ダブルクリックで右クリック＆範囲選択・ロック枠',
+      summary: 'iPad・スマホでの右クリック代用は「2本の指で同時にトントン（2指同時クリック×2）」です！ブロックや電線の上で2指ダブルクリックすると複製・削除メニューが開き、ロック枠上なら解除できます。さらに2指ダブルクリック後にそのまま長押し＆ドラッグすると範囲選択やロック枠の作成ができます！',
+      hint: '長押しが成立すると指の下に青（範囲選択）または赤（ロック枠）のリングが表示されます。そのままドラッグして離しましょう！',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 33,
+      title: '【v2.8.5】「⚙️ 設定」でテーマカラー＆電流カラーをカスタマイズ',
+      summary: '画面上部の「⚙️ 設定」ボタンを押すと、3種類のテーマカラー（🌌 ダーク / ☀️ ライト / 💚 サイバー）と7種類の電流カラー（緑・赤・青・黄色・黒・白・紫）を自由に変更できます。テーマカラーを変えると背景だけでなくブロックの色も切り替わります！',
+      hint: '設定は自動保存されるので、次回開いたときも同じテーマ＆電流カラーで遊べます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 34,
+      title: '【v2.8.5】右クリック設定「ロック枠（透ける）」＆「↩️ 戻す」',
+      summary: '上部の右クリック設定を「🔒 ロック枠」にして右ドラッグ（スマホは2指ダブルクリック後長押しドラッグ）すると、赤いアニメーション幕で範囲を隠して操作不能に保護できます。「透ける」にチェックを入れると中が見えたまま操作だけ禁止に！また「Ctrl+Z」や上部の「↩️ 戻す」で最大5回まで行動を戻せます。',
+      hint: 'ロック枠を解除したいときは、ロック枠の上で右クリック（スマホは2指ダブルクリック）→「🔓 ロック枠を解除」を選びます。',
+      check: () => false,
+      solution: null
+    },
+    {
+      id: 35,
+      title: '【最終ページ】コンピュータークリエイト v2.8.5 マスター！',
+      summary: '全35ページ完走おめでとうございます！全80種ブロック、テーマ＆電流カラー設定、ロック枠、オンライン機能、PC＆iPad/スマホ完全対応を活かして、あなただけのコンピューターやゲームを自由に制作しましょう！',
+      hint: 'いつでも上部の「🎓 チュートリアル」ボタンから全35ページを復習できます。',
       check: () => false,
       solution: null
     }
@@ -685,7 +721,6 @@
           { id: 'b_12', type: 'text_screen', x: 740, y: 265 }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' },
           { fromBlockId: 'b_4', fromPin: 'num', toBlockId: 'b_6', toPin: 'numA' },
@@ -816,7 +851,6 @@
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_7', toPin: 'pwr' },
           { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
           { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'blk' },
           { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_5', toPin: 'conn' },
@@ -829,7 +863,7 @@
     }
   ];
 
-  // チュートリアルは30ページ固定（30以上は増やさない）
-  global.ComputerCreate.TUTORIALS = TUTORIALS.slice(0, 30);
+  // チュートリアルはv2.8.5版・全35ページ
+  global.ComputerCreate.TUTORIALS = TUTORIALS.slice(0, 35);
   global.ComputerCreate.SAMPLES = SAMPLES;
 })(window);

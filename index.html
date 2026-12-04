@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>コンピュータークリエイト 2.8.3 - 論理回路＆コンピューター制作ゲーム</title>
+  <title>コンピュータークリエイト 2.8.5 - 論理回路＆コンピューター制作ゲーム</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
     <div class="brand">
       <span class="brand-icon">🖥️</span>
       <div>
-        <h1>コンピュータークリエイト <span class="ver-badge">2.8.3</span></h1>
+        <h1>コンピュータークリエイト <span class="ver-badge">2.8.5</span></h1>
         <span class="brand-sub">ブロック×電線×オンライン コンピューター制作</span>
       </div>
     </div>
@@ -27,11 +27,7 @@
         <option value="70" selected>標準</option>
         <option value="25">高速</option>
       </select>
-      <select id="selectTheme" class="select-input" title="背景テーマカラー（3種類）">
-        <option value="dark" selected>🌌 ダーク</option>
-        <option value="light">☀️ ライト</option>
-        <option value="cyber">💚 サイバー</option>
-      </select>
+      <button id="btnSettings" class="btn btn-secondary" title="テーマカラー・電流カラー設定">⚙️ 設定</button>
       <div class="rclick-setting-box" title="右クリック長押し時の動作設定">
         <span class="rclick-label">右クリック:</span>
         <select id="selectRightClickMode" class="select-input">
@@ -112,11 +108,48 @@
       <div class="bottom-hint">
         <span><strong>配置:</strong> 左パレットからドラッグ</span>
         <span><strong>電線接続:</strong> ピン同士をドラッグ</span>
-        <span><strong>右クリック/ダブルタップ:</strong> メニュー（ダブルタップ後長押しで範囲選択・ロック枠）</span>
+        <span><strong>右クリック/2指×2タップ:</strong> メニュー（2指×2後長押しで範囲選択・ロック枠）</span>
         <span><strong>移動・拡大:</strong> 空白ドラッグ / ホイール・2本指ピンチ</span>
         <span id="statusCounts" class="status-counts">ブロック: 0 / 電線: 0</span>
       </div>
     </main>
+  </div>
+
+  <!-- 設定モーダル（テーマカラー＆電流カラー） -->
+  <div id="settingsModal" class="modal-overlay hidden">
+    <div class="modal-card settings-modal-card">
+      <div class="modal-head">
+        <h2>⚙️ 設定</h2>
+        <button id="btnCloseSettings" class="icon-btn">✕</button>
+      </div>
+      <p class="modal-sub">テーマカラー（背景＆ブロック配色）と、電気が流れた時の電流カラーを自由に変更できます。</p>
+
+      <div class="settings-section">
+        <div class="settings-label">🎨 テーマカラー（ブロックの色も変化）</div>
+        <div id="themeColorChoices" class="settings-choice-grid">
+          <button type="button" class="settings-chip" data-theme-opt="dark">🌌 ダーク</button>
+          <button type="button" class="settings-chip" data-theme-opt="light">☀️ ライト</button>
+          <button type="button" class="settings-chip" data-theme-opt="cyber">💚 サイバー</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-label">⚡ 電流カラー（全7色）</div>
+        <div id="wireColorChoices" class="wire-color-grid">
+          <button type="button" class="wire-chip" data-wire-opt="green"><span class="wire-dot" style="background:#00e676;"></span>緑</button>
+          <button type="button" class="wire-chip" data-wire-opt="red"><span class="wire-dot" style="background:#ff1744;"></span>赤</button>
+          <button type="button" class="wire-chip" data-wire-opt="blue"><span class="wire-dot" style="background:#2979ff;"></span>青</button>
+          <button type="button" class="wire-chip" data-wire-opt="yellow"><span class="wire-dot" style="background:#ffd600;"></span>黄色</button>
+          <button type="button" class="wire-chip" data-wire-opt="black"><span class="wire-dot" style="background:#111827;border-color:#94a3b8;"></span>黒</button>
+          <button type="button" class="wire-chip" data-wire-opt="white"><span class="wire-dot" style="background:#ffffff;border-color:#64748b;"></span>白</button>
+          <button type="button" class="wire-chip" data-wire-opt="purple"><span class="wire-dot" style="background:#d500f9;"></span>紫</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnSettingsDone" class="btn btn-primary">完了</button>
+      </div>
+    </div>
   </div>
 
   <!-- サンプル回路モーダル -->

@@ -195,21 +195,18 @@
       category: 'input',
       color: '#f57f17',
       width: 138,
-      height: 80,
+      height: 74,
       inputs: [
-        { id: 'pwr', label: '電気' },
         { id: 'inTxt', label: '変換入力' }
       ],
       outputs: [{ id: 'out', label: '文字' }],
-      description: '数値ブロックの文章版。電源などの電気を接続すると文章(最大50文字)を出力。「数値→文字変換」を変換入力へ繋ぐと数値が文字へ移行される。',
-      initState: () => ({ text: 'HELLO', powered: false }),
+      description: '数値ブロックの文章版。電気不要で文章(最大50文字)をそのまま出力。「数値→文字変換」を変換入力へ繋ぐと数値が文字へ移行される。',
+      initState: () => ({ text: 'HELLO' }),
       evaluate: (inp, st) => {
         const hasExt = inp.inTxt && typeof inp.inTxt === 'object' && inp.inTxt.__kind === 'text';
         if (hasExt) {
           st.text = String(inp.inTxt.text || '').slice(0, 50);
         }
-        st.powered = !!inp.pwr || hasExt;
-        if (!st.powered) return { out: 0 };
         return { out: { __kind: 'text', text: String(st.text || '').slice(0, 50) } };
       }
     },

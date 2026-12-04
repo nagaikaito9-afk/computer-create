@@ -27,6 +27,104 @@
     [1, 0, 0, 0, 1, 1, 1]  // F
   ];
 
+  // 7種 電流カラー定義
+  const WIRE_COLORS = {
+    green:  { main: '#00e676', glow: '#00e676', pulse: '#b9f6ca', outline: null },
+    red:    { main: '#ff1744', glow: '#ff1744', pulse: '#ff8a80', outline: null },
+    blue:   { main: '#2979ff', glow: '#2979ff', pulse: '#82b1ff', outline: null },
+    yellow: { main: '#ffd600', glow: '#ffd600', pulse: '#ffff8d', outline: null },
+    black:  { main: '#111827', glow: '#64748b', pulse: '#9ca3af', outline: '#e2e8f0' },
+    white:  { main: '#ffffff', glow: '#e2e8f0', pulse: '#94a3b8', outline: '#475569' },
+    purple: { main: '#d500f9', glow: '#d500f9', pulse: '#ea80fc', outline: null }
+  };
+
+  // 3種 テーマ別 キャンバス＆ブロック配色定義
+  const THEME_STYLES = {
+    dark: {
+      bg: '#0f131c',
+      grid: 'rgba(255, 255, 255, 0.045)',
+      wireOff: '#4a5568',
+      wireSel: '#4fc3f7',
+      blockBg: '#1b2130',
+      blockBorder: '#354058',
+      blockSel: '#4fc3f7',
+      headerText: '#ffffff',
+      headerAccentLine: null,
+      pinInOff: '#263238',
+      pinInBorder: '#90a4ae',
+      pinOutOff: '#1e2738',
+      pinOutBorder: '#4fc3f7',
+      pinLabelIn: '#b0bec5',
+      pinLabelOut: '#cfd8dc',
+      innerWellBg: '#0e141f',
+      textValColor: '#fde047',
+      numValColor: '#ffd54f',
+      catColors: null // 標準色を使用
+    },
+    light: {
+      bg: '#e9eff7',
+      grid: 'rgba(15, 23, 42, 0.085)',
+      wireOff: '#94a3b8',
+      wireSel: '#0284c7',
+      blockBg: '#ffffff',
+      blockBorder: '#94a3b8',
+      blockSel: '#0284c7',
+      headerText: '#ffffff',
+      headerAccentLine: 'rgba(15, 23, 42, 0.12)',
+      pinInOff: '#e2e8f0',
+      pinInBorder: '#64748b',
+      pinOutOff: '#dbeafe',
+      pinOutBorder: '#0284c7',
+      pinLabelIn: '#334155',
+      pinLabelOut: '#1e293b',
+      innerWellBg: '#f1f5f9',
+      textValColor: '#b45309',
+      numValColor: '#c2410c',
+      catColors: {
+        input: '#f59e0b',
+        gate: '#3b82f6',
+        math: '#0ea5e9',
+        memory: '#10b981',
+        control: '#8b5cf6',
+        output: '#f43f5e',
+        screen: '#ec4899',
+        var: '#06b6d4',
+        online: '#2563eb'
+      }
+    },
+    cyber: {
+      bg: '#061510',
+      grid: 'rgba(16, 185, 129, 0.12)',
+      wireOff: '#134e4a',
+      wireSel: '#34d399',
+      blockBg: '#071f18',
+      blockBorder: '#10b981',
+      blockSel: '#6ee7b7',
+      headerText: '#ecfdf5',
+      headerAccentLine: '#34d399',
+      pinInOff: '#042f2e',
+      pinInBorder: '#2dd4bf',
+      pinOutOff: '#064e3b',
+      pinOutBorder: '#34d399',
+      pinLabelIn: '#6ee7b7',
+      pinLabelOut: '#a7f3d0',
+      innerWellBg: '#03120d',
+      textValColor: '#5eead4',
+      numValColor: '#34d399',
+      catColors: {
+        input: '#b45309',
+        gate: '#047857',
+        math: '#0f766e',
+        memory: '#15803d',
+        control: '#6d28d9',
+        output: '#be123c',
+        screen: '#a21caf',
+        var: '#0e7490',
+        online: '#0369a1'
+      }
+    }
+  };
+
   class CircuitCanvasEditor {
     constructor(canvas, simulator, callbacks) {
       this.canvas = canvas;
@@ -55,12 +153,12 @@
 
       // 右クリック長押し範囲選択マーキー
       this.rightDrag = null;
-      // タッチ操作状態（ピンチズーム＆ダブルタップ右クリック＆長押し範囲選択/ロック枠）
+      // タッチ操作状態（ピンチズーム＆2指ダブルクリック右クリック＆長押し範囲選択/ロック枠）
       this.touchPinch = null;
       this.longPressTimer = null;
-      this.lastTap = null;             // { time, sx, sy }
-      this.tapCandidate = null;        // { time, sx, sy, moved }
-      this.touchRightGesture = null;   // { startWX, startWY, curWX, curWY, startSX, startSY, startClientX, startClientY, lastClientX, lastClientY, longPressReady, moved }
+      this.twoFingerTapCandidate = null; // { time, midSX, midSY, startDist, moved }
+      this.lastTwoFingerTap = null;      // { time, midSX, midSY }
+      this.touchRightGesture = null;     // { startWX, startWY, curWX, curWY, startSX, startSY, startClientX, startClientY, lastClientX, lastClientY, longPressReady, moved }
       this.touchRightHoldTimer = null;
 
       this.wiringStart = null; // { blockId, pinId, side: 'out' | 'in' }
@@ -79,6 +177,7 @@
       this.animPhase = 0;
       this.imageCache = new Map();
       this.theme = 'dark'; // 'dark' | 'light' | 'cyber'
+      this.wireColor = 'green'; // 'green' | 'red' | 'blue' | 'yellow' | 'black' | 'white' | 'purple'
 
       // 右クリック設定（範囲選択 / ロック枠）＆ロック枠リスト
       this.rightClickMode = 'select'; // 'select' | 'lock'
@@ -90,7 +189,19 @@
     }
 
     setTheme(themeName) {
-      this.theme = themeName || 'dark';
+      this.theme = THEME_STYLES[themeName] ? themeName : 'dark';
+    }
+
+    setWireColor(colorKey) {
+      this.wireColor = WIRE_COLORS[colorKey] ? colorKey : 'green';
+    }
+
+    getThemeStyle() {
+      return THEME_STYLES[this.theme] || THEME_STYLES.dark;
+    }
+
+    getWireColorStyle() {
+      return WIRE_COLORS[this.wireColor] || WIRE_COLORS.green;
     }
 
     setRightClickMode(mode) {
@@ -683,11 +794,11 @@
         this._handlePrimaryUp(false);
       });
 
-      // iPad・スマホ超完全タッチ操作
-      // ・1本指: 移動 / 配線 / スライダー / ボタン操作
-      // ・ダブルタップ: 右クリック判定（メニュー表示・ロック枠解除）
-      // ・ダブルタップ後にそのまま長押し＆ドラッグ: 範囲選択 / ロック枠作成
-      // ・2本指: ピンチズーム＆パン
+      // iPad・スマホ超完全タッチ操作 (v2.8.5)
+      // ・1本指: クリック / 移動 / 配線 / スライダー / ボタン操作 / 空白パン
+      // ・2指同時クリック×2（2指ダブルクリック）: 右クリック判定（メニュー表示・ロック枠解除）
+      // ・2指ダブルクリック後にそのまま長押し＆ドラッグ: 範囲選択 / ロック枠作成
+      // ・2本指ドラッグ/ピンチ: 拡大縮小＆パン
       const clearLongPress = () => {
         if (this.longPressTimer) {
           clearTimeout(this.longPressTimer);
@@ -711,54 +822,45 @@
           this.draggingBlock = null;
           this.wiringStart = null;
           this.panning = false;
-          this.touchRightGesture = null;
-          this.tapCandidate = null;
-          this.lastTap = null;
+          this.activeMomentaryBlock = null;
+          this.activePadControl = null;
+          this.activeSlider = null;
+
           const t0 = e.touches[0];
           const t1 = e.touches[1];
-          const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
-          const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
-          this.touchPinch = {
-            dist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
-            startZoom: this.zoom,
-            worldMid: this.screenToWorld(midX, midY)
-          };
-          return;
-        }
-
-        if (e.touches.length === 1) {
-          const t = e.touches[0];
-          const sx = t.clientX - rect.left;
-          const sy = t.clientY - rect.top;
-          const startClientX = t.clientX;
-          const startClientY = t.clientY;
+          const midClientX = (t0.clientX + t1.clientX) / 2;
+          const midClientY = (t0.clientY + t1.clientY) / 2;
+          const midX = midClientX - rect.left;
+          const midY = midClientY - rect.top;
+          const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
           const now = Date.now();
 
-          // ダブルタップ判定（380ms以内・38px以内）→ 右クリック判定モードへ
+          // 2指同時クリック×2（2指ダブルクリック: 450ms以内・中点65px以内）→ 右クリック判定モードへ
           if (
-            this.lastTap &&
-            (now - this.lastTap.time) <= 380 &&
-            Math.hypot(sx - this.lastTap.sx, sy - this.lastTap.sy) <= 38
+            this.lastTwoFingerTap &&
+            (now - this.lastTwoFingerTap.time) <= 450 &&
+            Math.hypot(midX - this.lastTwoFingerTap.midSX, midY - this.lastTwoFingerTap.midSY) <= 65
           ) {
-            this.lastTap = null;
-            this.tapCandidate = null;
-            const w = this.screenToWorld(sx, sy);
+            this.lastTwoFingerTap = null;
+            this.twoFingerTapCandidate = null;
+            this.touchPinch = null;
+            const w = this.screenToWorld(midX, midY);
             this.touchRightGesture = {
               startWX: w.x,
               startWY: w.y,
               curWX: w.x,
               curWY: w.y,
-              startSX: sx,
-              startSY: sy,
-              startClientX: startClientX,
-              startClientY: startClientY,
-              lastClientX: startClientX,
-              lastClientY: startClientY,
+              startSX: midX,
+              startSY: midY,
+              startClientX: midClientX,
+              startClientY: midClientY,
+              lastClientX: midClientX,
+              lastClientY: midClientY,
               longPressReady: false,
               moved: false
             };
 
-            // ダブルタップ後にそのまま長押し（250ms）で範囲選択/ロック枠モード準備完了
+            // 2指ダブルクリック後にそのまま長押し（250ms）で範囲選択/ロック枠モード準備完了
             this.touchRightHoldTimer = setTimeout(() => {
               if (!this.touchRightGesture) return;
               this.touchRightGesture.longPressReady = true;
@@ -769,51 +871,61 @@
             return;
           }
 
-          // 1回目のタップ候補を記録
-          this.tapCandidate = { time: now, sx, sy, moved: false };
-          this._handlePrimaryDown(sx, sy, true);
+          // 1回目の2指同時クリック候補を記録（ピンチズームと両立）
+          this.touchRightGesture = null;
+          this.twoFingerTapCandidate = {
+            time: now,
+            midSX: midX,
+            midSY: midY,
+            startDist: dist,
+            moved: false
+          };
+          this.touchPinch = {
+            dist: dist,
+            startZoom: this.zoom,
+            worldMid: this.screenToWorld(midX, midY)
+          };
+          return;
+        }
 
-          // 補助：単発長押し（560ms）でもメニュー＆ロック枠解除を開けるように維持
-          this.longPressTimer = setTimeout(() => {
-            if (this.dragMoved || this.wiringStart || this.activeSlider || this.touchRightGesture) return;
-            const w = this.screenToWorld(sx, sy);
-            const lz = this.findLockZoneAt(w.x, w.y);
-            if (lz && typeof this.callbacks.onContextMenu === 'function') {
-              this.draggingBlock = null;
-              this.panning = false;
-              this.tapCandidate = null;
-              this.callbacks.onContextMenu({
-                clientX: startClientX,
-                clientY: startClientY,
-                blocks: null,
-                block: null,
-                wire: null,
-                lockZone: lz
-              });
-              return;
-            }
-            const blk = this.findBlockAt(w.x, w.y);
-            const wire = blk ? null : this.findWireAt(w.x, w.y);
-            if ((blk || wire) && typeof this.callbacks.onContextMenu === 'function') {
-              this.draggingBlock = null;
-              this.panning = false;
-              this.tapCandidate = null;
-              this.callbacks.onContextMenu({
-                clientX: startClientX,
-                clientY: startClientY,
-                blocks: null,
-                block: blk,
-                wire: wire,
-                lockZone: null
-              });
-            }
-          }, 560);
+        if (e.touches.length === 1) {
+          if (this.touchRightGesture) return;
+          const t = e.touches[0];
+          const sx = t.clientX - rect.left;
+          const sy = t.clientY - rect.top;
+          this._handlePrimaryDown(sx, sy, true);
         }
       }, { passive: false });
 
       this.canvas.addEventListener('touchmove', (e) => {
         e.preventDefault();
         const rect = this.canvas.getBoundingClientRect();
+
+        // 2指ダブルクリック後のドラッグ（2本指のままでも片指にしても追従）
+        if (this.touchRightGesture && e.touches.length >= 1) {
+          const g = this.touchRightGesture;
+          let clientX, clientY;
+          if (e.touches.length >= 2) {
+            clientX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            clientY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+          } else {
+            clientX = e.touches[0].clientX;
+            clientY = e.touches[0].clientY;
+          }
+          const sx = clientX - rect.left;
+          const sy = clientY - rect.top;
+          const w = this.screenToWorld(sx, sy);
+          g.curWX = w.x;
+          g.curWY = w.y;
+          g.lastClientX = clientX;
+          g.lastClientY = clientY;
+          if (Math.hypot(sx - g.startSX, sy - g.startSY) > 8) {
+            g.longPressReady = true;
+            g.moved = true;
+            clearTouchRightHold();
+          }
+          return;
+        }
 
         if (e.touches.length === 2 && this.touchPinch) {
           clearLongPress();
@@ -823,6 +935,14 @@
           const newDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
           const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
           const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+
+          if (this.twoFingerTapCandidate) {
+            const c = this.twoFingerTapCandidate;
+            if (Math.hypot(midX - c.midSX, midY - c.midSY) > 16 || Math.abs(newDist - c.startDist) > 16) {
+              c.moved = true;
+            }
+          }
+
           const scale = newDist / Math.max(10, this.touchPinch.dist);
           this.zoom = Math.max(0.4, Math.min(2.2, this.touchPinch.startZoom * scale));
           this.camX = midX - this.touchPinch.worldMid.x * this.zoom;
@@ -834,38 +954,15 @@
           const t = e.touches[0];
           const sx = t.clientX - rect.left;
           const sy = t.clientY - rect.top;
-
-          // ダブルタップ右クリックジェスチャー中（長押しドラッグで範囲選択／ロック枠）
-          if (this.touchRightGesture) {
-            const g = this.touchRightGesture;
-            const w = this.screenToWorld(sx, sy);
-            g.curWX = w.x;
-            g.curWY = w.y;
-            g.lastClientX = t.clientX;
-            g.lastClientY = t.clientY;
-            if (Math.hypot(sx - g.startSX, sy - g.startSY) > 8) {
-              g.longPressReady = true;
-              g.moved = true;
-              clearTouchRightHold();
-            }
-            return;
-          }
-
-          if (this.tapCandidate && Math.hypot(sx - this.tapCandidate.sx, sy - this.tapCandidate.sy) > 12) {
-            this.tapCandidate.moved = true;
-          }
-          if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 8) {
-            clearLongPress();
-          }
           this._handlePrimaryMove(sx, sy, true);
         }
       }, { passive: false });
 
       const onTouchEnd = (e) => {
         clearLongPress();
-        clearTouchRightHold();
         if (e.touches.length < 2) this.touchPinch = null;
         if (e.touches.length === 0) {
+          clearTouchRightHold();
           if (this.touchRightGesture) {
             const g = this.touchRightGesture;
             this.touchRightGesture = null;
@@ -873,15 +970,17 @@
             return;
           }
 
-          if (this.tapCandidate) {
-            const cand = this.tapCandidate;
-            this.tapCandidate = null;
-            if (!cand.moved && (Date.now() - cand.time) <= 320) {
-              this.lastTap = { time: Date.now(), sx: cand.sx, sy: cand.sy };
+          if (this.twoFingerTapCandidate) {
+            const cand = this.twoFingerTapCandidate;
+            this.twoFingerTapCandidate = null;
+            if (!cand.moved && (Date.now() - cand.time) <= 340) {
+              this.lastTwoFingerTap = { time: Date.now(), midSX: cand.midSX, midSY: cand.midSY };
             } else {
-              this.lastTap = null;
+              this.lastTwoFingerTap = null;
             }
+            return;
           }
+
           this._handlePrimaryUp(true);
         }
       };
@@ -936,12 +1035,8 @@
       this.animPhase = (this.animPhase + 0.6) % 24;
 
       // 3種背景テーマカラー
-      const bgMap = {
-        dark: '#0f131c',
-        light: '#e9eff7',
-        cyber: '#061510'
-      };
-      ctx.fillStyle = bgMap[this.theme] || bgMap.dark;
+      const themeStyle = this.getThemeStyle();
+      ctx.fillStyle = themeStyle.bg;
       ctx.fillRect(0, 0, w, h);
 
       // グリッド描画
@@ -1031,12 +1126,8 @@
       const offsetX = ((this.camX % step) + step) % step;
       const offsetY = ((this.camY % step) + step) % step;
 
-      const gridMap = {
-        dark: 'rgba(255, 255, 255, 0.045)',
-        light: 'rgba(15, 23, 42, 0.08)',
-        cyber: 'rgba(16, 185, 129, 0.11)'
-      };
-      ctx.strokeStyle = gridMap[this.theme] || gridMap.dark;
+      const themeStyle = this.getThemeStyle();
+      ctx.strokeStyle = themeStyle.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let x = offsetX; x < w; x += step) {
@@ -1054,6 +1145,8 @@
       const pts = this._getWireCurvePoints(wire);
       if (!pts) return;
       const isSelected = wire.id === this.selectedWireId;
+      const themeStyle = this.getThemeStyle();
+      const wireStyle = this.getWireColorStyle();
 
       ctx.save();
       ctx.beginPath();
@@ -1061,21 +1154,28 @@
       ctx.bezierCurveTo(pts.cx1, pts.cy1, pts.cx2, pts.cy2, pts.x2, pts.y2);
 
       if (pts.active) {
-        ctx.shadowColor = '#00e676';
+        // 黒・白などの電流カラーが背景に埋もれないようコントラスト縁取り
+        if (wireStyle.outline) {
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = wireStyle.outline;
+          ctx.lineWidth = isSelected ? 7 : 5.5;
+          ctx.stroke();
+        }
+        ctx.shadowColor = wireStyle.glow;
         ctx.shadowBlur = 10;
-        ctx.strokeStyle = '#00e676';
+        ctx.strokeStyle = wireStyle.main;
         ctx.lineWidth = isSelected ? 5 : 3.5;
         ctx.stroke();
 
         // 通電パルスアニメーション
         ctx.shadowBlur = 0;
-        ctx.strokeStyle = '#b9f6ca';
+        ctx.strokeStyle = wireStyle.pulse;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 18]);
         ctx.lineDashOffset = -this.animPhase;
         ctx.stroke();
       } else {
-        ctx.strokeStyle = isSelected ? '#4fc3f7' : '#4a5568';
+        ctx.strokeStyle = isSelected ? themeStyle.wireSel : themeStyle.wireOff;
         ctx.lineWidth = isSelected ? 4 : 2.5;
         ctx.stroke();
       }
@@ -1085,23 +1185,35 @@
     _drawBlock(ctx, b) {
       const def = global.ComputerCreate.BLOCK_MAP[b.type];
       const isSelected = b.id === this.selectedBlockId || this.selectedBlockIds.has(b.id);
+      const themeStyle = this.getThemeStyle();
+      const wireStyle = this.getWireColorStyle();
+      const headerColor = (themeStyle.catColors && themeStyle.catColors[def.category]) || def.color;
 
       // 本体カード
       ctx.save();
-      ctx.fillStyle = '#1b2130';
-      ctx.strokeStyle = isSelected ? '#4fc3f7' : '#354058';
+      ctx.fillStyle = themeStyle.blockBg;
+      ctx.strokeStyle = isSelected ? themeStyle.blockSel : themeStyle.blockBorder;
       ctx.lineWidth = isSelected ? 2.5 : 1.5;
       this._roundRect(ctx, b.x, b.y, def.width, def.height, 8);
       ctx.fill();
       ctx.stroke();
 
-      // ヘッダー帯
-      ctx.fillStyle = def.color;
+      // ヘッダー帯（テーマカラー連動）
+      ctx.fillStyle = headerColor;
       this._roundRectTop(ctx, b.x, b.y, def.width, 22, 8);
       ctx.fill();
 
+      if (themeStyle.headerAccentLine) {
+        ctx.strokeStyle = themeStyle.headerAccentLine;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y + 22);
+        ctx.lineTo(b.x + def.width, b.y + 22);
+        ctx.stroke();
+      }
+
       // ヘッダー文字
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = themeStyle.headerText;
       ctx.font = 'bold 11px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1120,13 +1232,13 @@
 
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, isHover ? 6.5 : 5, 0, Math.PI * 2);
-        ctx.fillStyle = val ? '#00e676' : '#263238';
+        ctx.fillStyle = val ? wireStyle.main : themeStyle.pinInOff;
         ctx.fill();
-        ctx.strokeStyle = isHover ? '#ffffff' : val ? '#b9f6ca' : '#90a4ae';
+        ctx.strokeStyle = isHover ? '#ffffff' : val ? (wireStyle.outline || wireStyle.pulse) : themeStyle.pinInBorder;
         ctx.lineWidth = 1.8;
         ctx.stroke();
 
-        ctx.fillStyle = '#b0bec5';
+        ctx.fillStyle = themeStyle.pinLabelIn;
         ctx.textAlign = 'left';
         ctx.fillText(pin.label, pos.x + 8, pos.y + 0.5);
       }
@@ -1139,13 +1251,13 @@
 
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, isHover ? 6.5 : 5, 0, Math.PI * 2);
-        ctx.fillStyle = val ? '#00e676' : '#1e2738';
+        ctx.fillStyle = val ? wireStyle.main : themeStyle.pinOutOff;
         ctx.fill();
-        ctx.strokeStyle = isHover ? '#ffffff' : val ? '#b9f6ca' : '#4fc3f7';
+        ctx.strokeStyle = isHover ? '#ffffff' : val ? (wireStyle.outline || wireStyle.pulse) : themeStyle.pinOutBorder;
         ctx.lineWidth = 1.8;
         ctx.stroke();
 
-        ctx.fillStyle = '#cfd8dc';
+        ctx.fillStyle = themeStyle.pinLabelOut;
         ctx.textAlign = 'right';
         ctx.fillText(pin.label, pos.x - 8, pos.y + 0.5);
       }
@@ -1156,12 +1268,14 @@
     _drawBlockInner(ctx, b, def) {
       const cx = b.x + def.width / 2;
       const cy = b.y + 22 + (def.height - 22) / 2;
+      const themeStyle = this.getThemeStyle();
+      const wireStyle = this.getWireColorStyle();
 
       if (b.type === 'switch') {
-        ctx.fillStyle = b.state.on ? '#00e676' : '#37474f';
+        ctx.fillStyle = b.state.on ? wireStyle.main : '#37474f';
         this._roundRect(ctx, cx - 22, cy - 10, 44, 20, 10);
         ctx.fill();
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = b.state.on && this.wireColor === 'white' ? '#1e293b' : '#ffffff';
         ctx.beginPath();
         ctx.arc(b.state.on ? cx + 11 : cx - 11, cy, 7, 0, Math.PI * 2);
         ctx.fill();
@@ -1175,23 +1289,23 @@
         ctx.textAlign = 'center';
         ctx.fillText(b.state.pressed ? 'ON' : 'PUSH', cx, cy + 0.5);
       } else if (b.type === 'clock') {
-        ctx.fillStyle = b.state.out ? '#00e676' : '#90a4ae';
+        ctx.fillStyle = b.state.out ? wireStyle.main : themeStyle.pinLabelIn;
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`${b.state.effSpeed || b.state.speed}x`, cx + 2, cy + 1);
       } else if (b.type === 'number_val') {
-        ctx.fillStyle = '#0e141f';
+        ctx.fillStyle = themeStyle.innerWellBg;
         this._roundRect(ctx, cx - 26, cy - 14, 52, 28, 6);
         ctx.fill();
-        ctx.fillStyle = '#ffd54f';
+        ctx.fillStyle = themeStyle.numValColor;
         ctx.font = 'bold 15px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(String(b.state.value ?? 0), cx, cy + 1);
       } else if (b.type === 'text_val') {
-        ctx.fillStyle = '#0e141f';
+        ctx.fillStyle = themeStyle.innerWellBg;
         this._roundRect(ctx, b.x + 34, cy - 15, def.width - 68, 30, 5);
         ctx.fill();
-        ctx.fillStyle = b.state.powered ? '#fde047' : '#64748b';
+        ctx.fillStyle = themeStyle.textValColor;
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText((b.state.text || '').slice(0, 7) || '""', cx, cy + 1);
