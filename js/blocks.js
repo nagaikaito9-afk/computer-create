@@ -14,9 +14,9 @@
     { id: 'memory',  name: '⏱️ カウンタ・メモリ',   color: '#4db6ac' },
     { id: 'routing', name: '🔀 配線・タイミング',   color: '#90a4ae' },
     { id: 'output',   name: '📺 出力・表示・変換',   color: '#81c784' },
-    { id: 'screen',   name: '🖥️ 画面シリーズ',       color: '#ff8a65' },
-    { id: 'variable', name: '📦 変数シリーズ',       color: '#f472b6' },
-    { id: 'online',   name: '🌐 オンラインシリーズ', color: '#38bdf8' }
+    { id: 'screen',   name: '🖥️ 画面',               color: '#ff8a65' },
+    { id: 'variable', name: '📦 変数',               color: '#f472b6' },
+    { id: 'online',   name: '🌐 オンライン',         color: '#38bdf8' }
   ];
 
   // ピン構造: { id, label }
@@ -470,10 +470,38 @@
         { id: 'eq', label: 'A=B' },
         { id: 'lt', label: 'A<B' }
       ],
-      description: '入力AとBを比較し、大小・一致を出力。',
+      description: '入力AとB(0/1)を比較し、大小・一致を出力。',
       evaluate: (inp) => {
         const a = inp.a ? 1 : 0;
         const b = inp.b ? 1 : 0;
+        return { gt: a > b ? 1 : 0, eq: a === b ? 1 : 0, lt: a < b ? 1 : 0 };
+      }
+    },
+    {
+      type: 'num_compare',
+      name: '数値比較',
+      short: 'NCMP',
+      category: 'math',
+      color: '#8e24aa',
+      width: 132,
+      height: 102,
+      inputs: [
+        { id: 'numA', label: '数A' },
+        { id: 'numB', label: '数B' }
+      ],
+      outputs: [
+        { id: 'gt', label: 'A>B' },
+        { id: 'eq', label: 'A=B' },
+        { id: 'lt', label: 'A<B' }
+      ],
+      description: '便利ブロック：数値・計算結果・操作・変数の数値を直接比較し、A>B / A=B / A<B を1/0で出力。',
+      initState: () => ({ a: 0, b: 0, symbol: '=' }),
+      evaluate: (inp, st) => {
+        const a = (inp.numA && typeof inp.numA === 'object' && inp.numA.__kind === 'num') ? inp.numA.value : (inp.numA ? 1 : 0);
+        const b = (inp.numB && typeof inp.numB === 'object' && inp.numB.__kind === 'num') ? inp.numB.value : (inp.numB ? 1 : 0);
+        st.a = a;
+        st.b = b;
+        st.symbol = a > b ? '>' : a < b ? '<' : '=';
         return { gt: a > b ? 1 : 0, eq: a === b ? 1 : 0, lt: a < b ? 1 : 0 };
       }
     },
@@ -918,8 +946,30 @@
         { id: 'sel', label: 'SEL' }
       ],
       outputs: [{ id: 'out', label: 'Y' }],
-      description: 'SELが0ならA、1ならBの信号を出力する切替スイッチ。',
+      description: 'SELが0ならA、1ならBの電気信号(0/1)を出力する切替スイッチ。',
       evaluate: (inp) => ({ out: inp.sel ? (inp.b ? 1 : 0) : (inp.a ? 1 : 0) })
+    },
+    {
+      type: 'selector_val',
+      name: '値切替',
+      short: 'SEL',
+      category: 'routing',
+      color: '#0097a7',
+      width: 126,
+      height: 96,
+      inputs: [
+        { id: 'a', label: 'A(0)' },
+        { id: 'b', label: 'B(1)' },
+        { id: 'sel', label: '切替' }
+      ],
+      outputs: [{ id: 'out', label: '出力' }],
+      description: '便利ブロック：切替が0ならA、1ならBをそのまま出力。文字・数値・色・画面データ・電気すべてに対応。',
+      initState: () => ({ selected: 'A' }),
+      evaluate: (inp, st) => {
+        const useB = !!inp.sel;
+        st.selected = useB ? 'B' : 'A';
+        return { out: useB ? (inp.b || 0) : (inp.a || 0) };
+      }
     },
     {
       type: 'demux2',
@@ -1164,10 +1214,10 @@
       short: 'DISP',
       category: 'output',
       color: '#33691e',
-      width: 210,
+      width: 214,
       height: 236,
       inputs: [
-        { id: 'num', label: '値/文' },
+        { id: 'num', label: '入力' },
         { id: 'b0', label: 'B0' }, { id: 'b1', label: 'B1' },
         { id: 'b2', label: 'B2' }, { id: 'b3', label: 'B3' },
         { id: 'b4', label: 'B4' }, { id: 'b5', label: 'B5' },
@@ -1176,23 +1226,49 @@
         { id: 'clr', label: '消去' }
       ],
       outputs: [],
-      description: '最大50文字まで表示可能。7bit文字コード＋書込、または「値/文」ピンへ数値・計算・文字・オンライン受信を接続して表示。',
-      initState: () => ({ text: '', prevClk: 0, liveNum: null, liveText: null }),
-      evaluate: (inp, st) => {
+      description: '最大50文字。「入力」ピンにはどんな出力ピンも接続でき、文字・数値・色・画面・オンライン・論理ゲートの状態をリアルタイム表示。',
+      initState: () => ({ text: '', prevClk: 0, liveNum: null, liveText: null, liveStatus: null }),
+      evaluate: (inp, st, ctx) => {
         if (inp.clr) {
           st.text = '';
         }
-        const hasNum = inp.num && typeof inp.num === 'object' && inp.num.__kind === 'num';
-        const hasText = inp.num && typeof inp.num === 'object' && inp.num.__kind === 'text';
-        st.liveNum = hasNum ? inp.num.value : null;
-        st.liveText = hasText ? String(inp.num.text || '').slice(0, 50) : null;
+        const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'num') : null;
+        const raw = inp.num;
+        const hasNum = raw && typeof raw === 'object' && raw.__kind === 'num';
+        const hasText = raw && typeof raw === 'object' && raw.__kind === 'text';
+        const hasColor = raw && typeof raw === 'object' && raw.__kind === 'color';
+        const hasScreen = raw && typeof raw === 'object' && raw.__kind === 'screen';
+        const hasOnline = raw && typeof raw === 'object' && raw.__kind === 'online';
+
+        st.liveNum = hasNum ? raw.value : null;
+        st.liveText = hasText ? String(raw.text || '').slice(0, 50) : null;
+
+        if (hasText) {
+          st.liveStatus = st.liveText;
+        } else if (hasNum) {
+          st.liveStatus = `NUM: ${raw.value}`;
+        } else if (hasColor) {
+          st.liveStatus = `色: ${raw.color}`;
+        } else if (hasScreen) {
+          st.liveStatus = `画面: ${raw.res ? raw.res + 'x' + raw.res : 'TEXT'} (${(raw.layers || []).length}層)`;
+        } else if (hasOnline) {
+          st.liveStatus = `NET:${raw.roomId} (${raw.status})`;
+        } else if (srcBlk) {
+          const sDef = global.ComputerCreate.BLOCK_MAP[srcBlk.type];
+          const sName = sDef ? sDef.short : srcBlk.type;
+          st.liveStatus = `${sName}: ${raw ? 'ON (1)' : 'OFF (0)'}`;
+        } else {
+          st.liveStatus = null;
+        }
 
         const clk = inp.clk ? 1 : 0;
         if (clk && !st.prevClk) {
           if (hasText) {
             st.text = (st.text + st.liveText).slice(-50);
           } else if (hasNum) {
-            st.text = (st.text + String(inp.num.value) + ' ').slice(-50);
+            st.text = (st.text + String(raw.value) + ' ').slice(-50);
+          } else if (st.liveStatus) {
+            st.text = (st.text + st.liveStatus + ' ').slice(-50);
           } else {
             const code =
               (inp.b0 ? 1 : 0) |
@@ -1629,6 +1705,9 @@
       initState: () => ({ varName: '', active: false }),
       evaluate: (inp, st, ctx) => {
         if (!inp.pwr) {
+          if (st.varName && ctx && ctx.sim) {
+            ctx.sim.deleteVariableByCreator(ctx.blockId, st.varName);
+          }
           st.active = false;
           return { ok: 0 };
         }
@@ -1636,6 +1715,10 @@
           ? String(inp.nameTxt.text || '').trim().slice(0, 20)
           : '';
         if (!rawName) {
+          if (st.varName && ctx && ctx.sim) {
+            ctx.sim.deleteVariableByCreator(ctx.blockId, st.varName);
+            st.varName = '';
+          }
           st.active = false;
           return { ok: 0 };
         }
@@ -1908,6 +1991,10 @@
         else if (srcBlk.type === 'number_val') { summary = `値: ${s.value ?? 0}`; active = true; }
         else if (srcBlk.type === 'text_val') { summary = s.powered ? (s.text || '') : 'OFF'; active = !!s.powered; }
         else if (srcBlk.type === 'color_val') { summary = s.color || '#38bdf8'; active = true; }
+        else if (srcBlk.type === 'var_ref') { summary = `$${s.varName || '?'}=${s.preview || '0'}`; active = !!s.exists; }
+        else if (srcBlk.type === 'ctrl_pad') { summary = `PAD:${s.value ?? 0}`; active = !!(s.up || s.down || s.left || s.right); }
+        else if (srcBlk.type === 'loop_block') { summary = s.running ? `LOOP #${s.loops || 0}` : '停止'; active = !!s.running; }
+        else if (srcBlk.type === 'buffer') { summary = s.savedVal ? '保存ON' : '待機'; active = !!s.savedVal; }
         else if (srcBlk.type === 'counter_dec' || srcBlk.type === 'counter_bin') { summary = `CNT: ${s.count ?? 0}`; active = (s.count || 0) > 0; }
         else if (srcBlk.type === 'clock') { summary = s.out ? `CLK ON (${s.effSpeed || s.speed}x)` : `CLK OFF (${s.effSpeed || s.speed}x)`; active = !!s.out; }
         else if (s.result !== undefined) { summary = `結果: ${s.result}`; active = true; }
@@ -1916,6 +2003,7 @@
           if (val && typeof val === 'object' && val.__kind === 'num') { summary = `値: ${val.value}`; active = true; }
           else if (val && typeof val === 'object' && val.__kind === 'text') { summary = val.text; active = true; }
           else if (val && typeof val === 'object' && val.__kind === 'color') { summary = val.color; active = true; }
+          else if (val && typeof val === 'object' && val.__kind === 'screen') { summary = `画面 ${val.res ? val.res + 'x' + val.res : 'TXT'}`; active = !!val.ready; }
           else { summary = val ? 'ON (1)' : 'OFF (0)'; active = !!val; }
         }
 

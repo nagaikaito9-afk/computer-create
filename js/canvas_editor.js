@@ -746,6 +746,19 @@
         ctx.fillStyle = '#ffd54f';
         ctx.font = 'bold 11px monospace';
         ctx.fillText(`#${b.state.loops || 0}`, cx + 8, cy + 10);
+      } else if (b.type === 'num_compare') {
+        ctx.fillStyle = '#e1bee7';
+        ctx.font = 'bold 16px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.symbol || '=', cx, cy - 8);
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = '10px monospace';
+        ctx.fillText(`${b.state.a ?? 0} ${b.state.symbol || '='} ${b.state.b ?? 0}`, cx, cy + 12);
+      } else if (b.type === 'selector_val') {
+        ctx.fillStyle = '#80deea';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`→ ${b.state.selected || 'A'}`, cx + 2, cy + 1);
       } else if (b.type === 'ctrl_pad') {
         this._drawCtrlPad(ctx, b);
       } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
@@ -1015,14 +1028,14 @@
           const line = txt.slice(idx * 10, (idx + 1) * 10);
           if (line) ctx.fillText(line, b.x + 58, b.y + 50 + idx * 20);
         }
-        if (b.state.liveText !== null && b.state.liveText !== undefined) {
+        if (b.state.liveStatus !== null && b.state.liveStatus !== undefined) {
           ctx.fillStyle = '#fde047';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
-        } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
-          ctx.fillStyle = '#ffd54f';
-          ctx.font = 'bold 16px monospace';
-          ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
+          ctx.font = 'bold 12px monospace';
+          const stStr = String(b.state.liveStatus);
+          ctx.fillText(stStr.slice(0, 14), b.x + 58, b.y + 166);
+          if (stStr.length > 14) {
+            ctx.fillText(stStr.slice(14, 28), b.x + 58, b.y + 184);
+          }
         }
         ctx.fillStyle = '#4caf50';
         ctx.font = '9px monospace';

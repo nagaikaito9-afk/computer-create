@@ -146,9 +146,19 @@
     }
 
     validateWireConnection(fromB, fromPin, toB, toPin) {
-      const passThrough = ['buffer', 'blocker', 'var_ref'];
+      const passThrough = ['buffer', 'blocker', 'var_ref', 'selector_val', 'net_recv'];
       const ft = fromB.type;
       const tt = toB.type;
+
+      // テキスト画面の「入力(num)」ピンはどんな出力ピンでも接続可能
+      if (tt === 'text_screen' && toPin === 'num') {
+        return { ok: true };
+      }
+
+      // 変数内容変更の「変数(target)」ピンには変数ブロックのみ接続可能
+      if (tt === 'var_set' && toPin === 'target' && ft !== 'var_ref') {
+        return { ok: false, reason: '変数内容変更の「変数」ピンには「変数」ブロックを接続してください' };
+      }
 
       // 画面文字表示と画面画素数は接続禁止
       if ((ft === 'scr_res' && tt === 'scr_text') || (ft === 'scr_text' && tt === 'scr_res')) {
@@ -351,7 +361,9 @@
           this.addWire(w.fromBlockId, w.fromPin, w.toBlockId, w.toPin);
         });
       }
-      // 初期出力を即時反映させるため2ステップ回す
+      // 変数作成→変数参照→変数変更→出力の順で初期出力を確実に同期させるため4ステップ回す
+      this.step();
+      this.step();
       this.step();
       this.step();
       return true;

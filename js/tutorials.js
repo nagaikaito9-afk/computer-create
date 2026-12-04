@@ -36,8 +36,8 @@
     },
     {
       id: 4,
-      title: '【操作4/5】左下の「ブロック情報・設定」パネル',
-      summary: 'ボード上のブロックをクリックして選択すると、左下のパネルに専用の設定が表示されます。「数値」「色ブロック」「画面画素数」「画面文字表示」「コメント」「テキストファイル」「画像ブロック」などはここで細かく設定できます。',
+      title: '【操作4/5】右下の「ブロック情報・設定」パネル',
+      summary: 'ボード上のブロックをクリックして選択すると、右下のパネルに専用設定が表示されます。「数値」「文字」「色ブロック」「変数」「コメント」「テキストファイル」「画像ブロック」などをここで編集できます。',
       hint: 'スイッチ・クロック・数値・色ブロックなどは、ブロック本体をクリックすることでも素早く値を切り替えられます。',
       check: () => false,
       solution: null
@@ -213,9 +213,9 @@
     },
     {
       id: 13,
-      title: '実践8：数値ブロックと足し算(+)で計算しよう',
-      summary: '「数値」2つを「足し算 (+)」の「数A」「数B」につなぎ、「結果」を「テキスト画面（最大50文字）」の「数値」ピンへつないで計算結果を表示しましょう！',
-      hint: '数値ブロックを選択すると左下パネルで好きな数字を入力できます。',
+      title: '実践8：数値＋足し算(+)＋テキスト画面（何でも接続OK）',
+      summary: '「数値」2つを「足し算 (+)」の「数A」「数B」につなぎ、「結果」を「テキスト画面」の「入力」ピンへつなぎましょう！テキスト画面はどんな出力ピンでも繋いで状態や文章を表示できます。',
+      hint: '数値ブロックを選択すると右下パネルで好きな数字を入力できます。テキスト画面の「入力」は文字・数値・色・論理ゲート何でもOK！',
       check: (sim) => {
         const add = sim.blocks.some((b) => b.type === 'math_add' && b.state.result > 0);
         const disp = sim.blocks.some((b) => b.type === 'text_screen' && b.state.liveNum !== null && b.state.liveNum > 0);
@@ -644,16 +644,16 @@
     },
     {
       id: 29,
-      title: '実践24：変数×ループ×画面シリーズの活用テクニック',
-      summary: '変数は値がずっと維持されるため、ループ内のスコア保存や、画面シリーズの色・文字・画素数の切り替えスイッチとしても活躍します！複数箇所に「変数」ブロックを置いて共有できます。',
-      hint: '「変数作成」は1つだけでOK。同じ変数名を選んだ「変数」ブロックを何個でも置いて回路のあちこちへ値を配れます。',
+      title: '実践24：便利ブロック「数値比較」＆「値切替」と応用術',
+      summary: '「数値比較 (NCMP)」は2つの数値を比べて A>B / A=B / A<B を出力します。「値切替 (SEL)」は切替ピンで文字・数値・色・画面データを切り替えられる万能スイッチ！変数と組み合わせるとIF分岐や画面切替が作れます。',
+      hint: '右上の「📦 サンプル回路」にコメント付きの実例が入っています。ぜひロードして仕組みを観察してみてください！',
       check: () => false,
       solution: null
     },
     {
       id: 30,
-      title: '実践25：コンピュータークリエイト 2.5 マスター！（最終ページ）',
-      summary: '全30ページ完走おめでとうございます！論理ゲート・四則演算・バッファ/分岐・ループ・操作・変数シリーズ・画面シリーズ・オンラインシリーズを組み合わせて、あなただけのコンピューターを完成させましょう！',
+      title: '実践25：コンピュータークリエイト 2.6 マスター！（最終ページ）',
+      summary: '全30ページ完走おめでとうございます！論理ゲート・四則演算・数値比較・値切替・バッファ/分岐・ループ・操作・変数・画面・オンラインの全72種ブロックを組み合わせて、あなただけのコンピューターを作りましょう！',
       hint: 'チュートリアルは全30ページ固定です。いつでも「🎓 チュートリアル」ボタンから復習できます。',
       check: () => false,
       solution: null
@@ -662,104 +662,170 @@
 
   const SAMPLES = [
     {
-      id: 'half_adder_gates',
-      name: '🧮 XOR＋ANDで作る半加算器',
-      description: 'XORとANDを組み合わせて1bitの足し算（和と繰り上がり）を実現する基本計算回路。',
+      id: 'var_calc_computer',
+      name: '🧮 変数＆数値比較付き・操作カウンター計算機',
+      description: '操作ブロック(▲▼)→数値→足し算(+)→変数保存→数値比較(10以上判定)→テキスト画面＆LED警告を連携させた複合計算機（コメント解説付き）。',
       data: {
         blocks: [
-          { id: 'b_1', type: 'switch', x: 80, y: 120, state: { on: true } },
-          { id: 'b_2', type: 'switch', x: 80, y: 240, state: { on: true } },
-          { id: 'b_3', type: 'xor', x: 280, y: 115 },
-          { id: 'b_4', type: 'and', x: 280, y: 235 },
-          { id: 'b_5', type: 'led', x: 470, y: 120 },
-          { id: 'b_6', type: 'led', x: 470, y: 240 }
+          { id: 'b_c1', type: 'comment_box', x: 20, y: 15, state: { comment: '①電源と文字で変数「score」を作成！' } },
+          { id: 'b_1', type: 'power', x: 30, y: 120 },
+          { id: 'b_2', type: 'text_val', x: 160, y: 120, state: { text: 'score' } },
+          { id: 'b_3', type: 'var_create', x: 330, y: 110 },
+
+          { id: 'b_c2', type: 'comment_box', x: 20, y: 225, state: { comment: '②操作(▲▼)で数値変更→+5して変数へ保存' } },
+          { id: 'b_4', type: 'ctrl_pad', x: 30, y: 330, state: { up: false, down: false, left: false, right: false, value: 6, seq: 6, lastDelta: 1 } },
+          { id: 'b_5', type: 'number_val', x: 220, y: 390, state: { value: 5 } },
+          { id: 'b_6', type: 'math_add', x: 370, y: 260 },
+          { id: 'b_7', type: 'var_ref', x: 550, y: 110, state: { varName: 'score' } },
+          { id: 'b_8', type: 'var_set', x: 550, y: 230 },
+
+          { id: 'b_c3', type: 'comment_box', x: 740, y: 15, state: { comment: '③結果が10より大きければLED点灯＆画面表示' } },
+          { id: 'b_9', type: 'number_val', x: 560, y: 370, state: { value: 10 } },
+          { id: 'b_10', type: 'num_compare', x: 740, y: 130 },
+          { id: 'b_11', type: 'led', x: 920, y: 130 },
+          { id: 'b_12', type: 'text_screen', x: 740, y: 265 }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'a' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b' },
-          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'nameTxt' },
+          { fromBlockId: 'b_4', fromPin: 'num', toBlockId: 'b_6', toPin: 'numA' },
+          { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_6', toPin: 'numB' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_8', toPin: 'target' },
+          { fromBlockId: 'b_6', fromPin: 'numOut', toBlockId: 'b_8', toPin: 'val' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_10', toPin: 'numA' },
+          { fromBlockId: 'b_9', fromPin: 'val', toBlockId: 'b_10', toPin: 'numB' },
+          { fromBlockId: 'b_10', fromPin: 'gt', toBlockId: 'b_11', toPin: 'in' },
+          { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_12', toPin: 'num' }
         ]
       }
     },
     {
-      id: 'binary_counter_system',
-      name: '⏱️ 2進数カウント＋10進カウント＋7セグ',
-      description: 'クロックで2進数カウントと10進カウントを同時に動かし、7セグとLEDへリアルタイム表示。',
+      id: 'screen_minigame_machine',
+      name: '🎮 色切替＆画面操作＋自動移動ミニゲーム機',
+      description: '値切替(SEL)で背景色を変え、操作ブロックで自機ドットを動かしながら敵ドット（跳ね返り）を重ねて表示する複合画面マシン（コメント解説付き）。',
       data: {
         blocks: [
-          { id: 'b_1', type: 'clock', x: 60, y: 170, state: { speed: 2, out: 0 } },
-          { id: 'b_2', type: 'button', x: 60, y: 270 },
-          { id: 'b_3', type: 'counter_bin', x: 250, y: 120 },
-          { id: 'b_4', type: 'counter_dec', x: 250, y: 275 },
-          { id: 'b_5', type: 'seg7', x: 470, y: 120 },
-          { id: 'b_6', type: 'led', x: 470, y: 285 }
+          { id: 'b_c1', type: 'comment_box', x: 20, y: 15, state: { comment: '①スイッチ＋値切替(SEL)で背景色を切替！' } },
+          { id: 'b_1', type: 'power', x: 20, y: 120 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 116 },
+          { id: 'b_3', type: 'color_val', x: 20, y: 210, state: { color: '#0f172a' } },
+          { id: 'b_4', type: 'color_val', x: 20, y: 290, state: { color: '#3b0764' } },
+          { id: 'b_5', type: 'switch', x: 20, y: 370, state: { on: false } },
+          { id: 'b_6', type: 'selector_val', x: 165, y: 240 },
+          { id: 'b_7', type: 'scr_bg', x: 320, y: 120 },
+
+          { id: 'b_c2', type: 'comment_box', x: 320, y: 15, state: { comment: '②画素数11×11に自機(操作)と敵(移動)を配置' } },
+          { id: 'b_8', type: 'number_val', x: 320, y: 220, state: { value: 11 } },
+          { id: 'b_9', type: 'scr_res', x: 480, y: 130 },
+          { id: 'b_10', type: 'ctrl_pad', x: 470, y: 240 },
+          { id: 'b_11', type: 'color_val', x: 480, y: 395, state: { color: '#38bdf8' } },
+          { id: 'b_12', type: 'scr_ctrl', x: 660, y: 190 },
+          { id: 'b_13', type: 'color_val', x: 660, y: 10, state: { color: '#facc15' } },
+          { id: 'b_14', type: 'scr_move', x: 660, y: 80, state: { color: '#facc15', effColor: '#facc15', size: 1, pattern: 'bounce', x: 1, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 } },
+
+          { id: 'b_c3', type: 'comment_box', x: 850, y: 15, state: { comment: '③画面完成で2つの動きを合成して表示！' } },
+          { id: 'b_15', type: 'scr_compose', x: 840, y: 140 },
+          { id: 'b_16', type: 'scr_display', x: 1010, y: 110 }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'clk' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'rst' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'clk' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'rst' },
-          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_5', toPin: 'b0' },
-          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_5', toPin: 'b1' },
-          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_5', toPin: 'b2' },
-          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_5', toPin: 'b3' },
-          { fromBlockId: 'b_4', fromPin: 'carry', toBlockId: 'b_6', toPin: 'in' }
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_6', toPin: 'a' },
+          { fromBlockId: 'b_4', fromPin: 'col', toBlockId: 'b_6', toPin: 'b' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'sel' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_7', toPin: 'in' },
+          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_7', toPin: 'col' },
+          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_9', toPin: 'in' },
+          { fromBlockId: 'b_8', fromPin: 'val', toBlockId: 'b_9', toPin: 'num' },
+          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_12', toPin: 'in' },
+          { fromBlockId: 'b_11', fromPin: 'col', toBlockId: 'b_12', toPin: 'col' },
+          { fromBlockId: 'b_10', fromPin: 'up', toBlockId: 'b_12', toPin: 'up' },
+          { fromBlockId: 'b_10', fromPin: 'down', toBlockId: 'b_12', toPin: 'down' },
+          { fromBlockId: 'b_10', fromPin: 'left', toBlockId: 'b_12', toPin: 'left' },
+          { fromBlockId: 'b_10', fromPin: 'right', toBlockId: 'b_12', toPin: 'right' },
+          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_14', toPin: 'in' },
+          { fromBlockId: 'b_13', fromPin: 'col', toBlockId: 'b_14', toPin: 'col' },
+          { fromBlockId: 'b_14', fromPin: 'out', toBlockId: 'b_15', toPin: 'in1' },
+          { fromBlockId: 'b_12', fromPin: 'out', toBlockId: 'b_15', toPin: 'in2' },
+          { fromBlockId: 'b_15', fromPin: 'out', toBlockId: 'b_16', toPin: 'in' }
         ]
       }
     },
     {
-      id: 'ascii_text_computer',
-      name: '🖥️ 自動アルファベット表示コンピューター',
-      description: '電源(64)＋2進数カウント(0〜15)を「2進数文字変換」と「テキスト画面」につなぎ、文字を自動生成して画面に打ち出す！',
+      id: 'loop_ascii_computer',
+      name: '🔄 ループ×2進数カウント×自動文字出力コンピューター',
+      description: 'ループブロックで2進数カウントを自動周回させ、7セグ表示・ASCII文字変換・50文字テキスト画面へ同時出力する自動計算マシン（コメント解説付き）。',
       data: {
         blocks: [
-          { id: 'b_1', type: 'clock', x: 50, y: 130, state: { speed: 2, out: 0 } },
-          { id: 'b_2', type: 'power', x: 50, y: 260 },
-          { id: 'b_3', type: 'counter_bin', x: 220, y: 120 },
-          { id: 'b_4', type: 'bin_to_char', x: 430, y: 80 },
-          { id: 'b_5', type: 'text_screen', x: 650, y: 120 },
-          { id: 'b_6', type: 'button', x: 440, y: 290 }
+          { id: 'b_c1', type: 'comment_box', x: 20, y: 15, state: { comment: '①スイッチONでループ開始！カウントを回す' } },
+          { id: 'b_1', type: 'switch', x: 30, y: 130, state: { on: true } },
+          { id: 'b_2', type: 'loop_block', x: 170, y: 120 },
+          { id: 'b_3', type: 'power', x: 170, y: 240 },
+          { id: 'b_4', type: 'button', x: 170, y: 320 },
+
+          { id: 'b_c2', type: 'comment_box', x: 360, y: 15, state: { comment: '②4bitカウントを7セグ＆ASCII文字へ同時変換' } },
+          { id: 'b_5', type: 'counter_bin', x: 360, y: 120 },
+          { id: 'b_6', type: 'seg7', x: 540, y: 270 },
+          { id: 'b_7', type: 'bin_to_char', x: 540, y: 80 },
+
+          { id: 'b_c3', type: 'comment_box', x: 740, y: 15, state: { comment: '③最大50文字のテキスト画面へ自動記録！' } },
+          { id: 'b_8', type: 'text_screen', x: 740, y: 120 }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'clk' },
-          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_4', toPin: 'b0' },
-          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_4', toPin: 'b1' },
-          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_4', toPin: 'b2' },
-          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_4', toPin: 'b3' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b6' },
-          { fromBlockId: 'b_3', fromPin: 'b0', toBlockId: 'b_5', toPin: 'b0' },
-          { fromBlockId: 'b_3', fromPin: 'b1', toBlockId: 'b_5', toPin: 'b1' },
-          { fromBlockId: 'b_3', fromPin: 'b2', toBlockId: 'b_5', toPin: 'b2' },
-          { fromBlockId: 'b_3', fromPin: 'b3', toBlockId: 'b_5', toPin: 'b3' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_5', toPin: 'b6' },
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_5', toPin: 'clk' },
-          { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_5', toPin: 'clr' }
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_5', toPin: 'clk' },
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_2', toPin: 'finish' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'rst' },
+          { fromBlockId: 'b_5', fromPin: 'b0', toBlockId: 'b_6', toPin: 'b0' },
+          { fromBlockId: 'b_5', fromPin: 'b1', toBlockId: 'b_6', toPin: 'b1' },
+          { fromBlockId: 'b_5', fromPin: 'b2', toBlockId: 'b_6', toPin: 'b2' },
+          { fromBlockId: 'b_5', fromPin: 'b3', toBlockId: 'b_6', toPin: 'b3' },
+          { fromBlockId: 'b_5', fromPin: 'b0', toBlockId: 'b_7', toPin: 'b0' },
+          { fromBlockId: 'b_5', fromPin: 'b1', toBlockId: 'b_7', toPin: 'b1' },
+          { fromBlockId: 'b_5', fromPin: 'b2', toBlockId: 'b_7', toPin: 'b2' },
+          { fromBlockId: 'b_5', fromPin: 'b3', toBlockId: 'b_7', toPin: 'b3' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_7', toPin: 'b6' },
+          { fromBlockId: 'b_5', fromPin: 'b0', toBlockId: 'b_8', toPin: 'b0' },
+          { fromBlockId: 'b_5', fromPin: 'b1', toBlockId: 'b_8', toPin: 'b1' },
+          { fromBlockId: 'b_5', fromPin: 'b2', toBlockId: 'b_8', toPin: 'b2' },
+          { fromBlockId: 'b_5', fromPin: 'b3', toBlockId: 'b_8', toPin: 'b3' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_8', toPin: 'b6' },
+          { fromBlockId: 'b_2', fromPin: 'start', toBlockId: 'b_8', toPin: 'clk' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_8', toPin: 'clr' }
         ]
       }
     },
     {
-      id: 'nor_memory',
-      name: '🧠 NORゲートで作る1bitメモリ回路',
-      description: 'NORゲート2つをたすき掛けに接続して、ボタンを離しても状態を記憶し続けるフリップフロップ。',
+      id: 'online_comm_station',
+      name: '🌐 オンライン状態共有＆一時チャット通信マシン',
+      description: 'オンライン接続からブロック状態送受信・文字＋電力での一時チャット・万能テキスト画面監視をまとめた通信基地（コメント解説付き）。',
       data: {
         blocks: [
-          { id: 'b_1', type: 'button', x: 80, y: 120 },
-          { id: 'b_2', type: 'button', x: 80, y: 240 },
-          { id: 'b_3', type: 'nor', x: 280, y: 120 },
-          { id: 'b_4', type: 'nor', x: 280, y: 240 },
-          { id: 'b_5', type: 'led', x: 470, y: 124 },
-          { id: 'b_6', type: 'led', x: 470, y: 244 }
+          { id: 'b_c1', type: 'comment_box', x: 20, y: 15, state: { comment: '①電源→オンライン接続でルーム(demo)へ参加' } },
+          { id: 'b_1', type: 'power', x: 30, y: 130 },
+          { id: 'b_2', type: 'net_connect', x: 160, y: 120, state: { roomId: 'demo' } },
+          { id: 'b_3', type: 'switch', x: 160, y: 230, state: { on: true } },
+
+          { id: 'b_c2', type: 'comment_box', x: 350, y: 15, state: { comment: '②スイッチの状態をオンラインで送受信＆監視' } },
+          { id: 'b_4', type: 'net_block_send', x: 350, y: 120, state: { channel: 'blk1' } },
+          { id: 'b_5', type: 'net_block_recv', x: 550, y: 110, state: { channel: 'blk1' } },
+          { id: 'b_6', type: 'text_screen', x: 780, y: 110 },
+
+          { id: 'b_c3', type: 'comment_box', x: 350, y: 260, state: { comment: '③ボタンを押すと文字ブロックの文を発言！' } },
+          { id: 'b_7', type: 'text_val', x: 160, y: 340, state: { text: 'テスト送信OK!' } },
+          { id: 'b_8', type: 'button', x: 160, y: 430 },
+          { id: 'b_9', type: 'net_temp_chat', x: 360, y: 360, state: { channel: 'tchat1' } }
         ],
         wires: [
-          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'a' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_3', toPin: 'b' },
-          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'a' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b' },
-          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_7', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'blk' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_5', toPin: 'conn' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_6', toPin: 'num' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_9', toPin: 'conn' },
+          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_9', toPin: 'pwr' },
+          { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_9', toPin: 'txt' }
         ]
       }
     }
