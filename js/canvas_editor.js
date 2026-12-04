@@ -1535,6 +1535,21 @@
         return;
       }
 
+      // 画像ブロックのコピー表示
+      if (target.type === 'image_val') {
+        const fakeScreen = {
+          x: b.x,
+          y: b.y,
+          state: {
+            screenData: target.state.imageDataUrl
+              ? { ready: true, bgColor: '#0b1220', res: null, layers: [{ kind: 'image', dataUrl: target.state.imageDataUrl }] }
+              : null
+          }
+        };
+        this._drawScreenMonitor(ctx, fakeScreen);
+        return;
+      }
+
       // 枠＆対象名バー
       ctx.fillStyle = '#0d1522';
       this._roundRect(ctx, mx, my, mw, mh, 6);

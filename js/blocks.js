@@ -219,15 +219,19 @@
       short: 'PIC',
       category: 'input',
       color: '#d84315',
-      width: 126,
-      height: 74,
+      width: 158,
+      height: 82,
       inputs: [],
-      outputs: [{ id: 'img', label: '画像' }],
-      description: '右下設定で画像を読み込み、画面画像・画面背景・オンラインブロック送信などへ接続して使用する。',
+      outputs: [
+        { id: 'img', label: '画像' },
+        { id: 'mirrorOut', label: 'ブロック状態コピー' }
+      ],
+      description: '右下設定で画像を読み込み、画面画像・画面背景・ブロック状態コピー・オンラインブロック送信へ接続して使用する。',
       initState: () => ({ imageDataUrl: '', imageName: '未選択' }),
       evaluate: (inp, st) => {
-        if (!st.imageDataUrl) return { img: 0 };
-        return { img: { __kind: 'image', dataUrl: st.imageDataUrl, name: st.imageName || 'image' } };
+        if (!st.imageDataUrl) return { img: 0, mirrorOut: 0 };
+        const payload = { __kind: 'image', dataUrl: st.imageDataUrl, name: st.imageName || 'image' };
+        return { img: payload, mirrorOut: payload };
       }
     },
     {
@@ -1885,18 +1889,18 @@
       short: 'SCR',
       category: 'screen',
       color: '#e65100',
-      width: 224,
+      width: 244,
       height: 224,
       inputs: [{ id: 'in', label: '完成' }],
-      outputs: [],
-      description: '画面完成ブロックに接続して映像・文字・操作ドット・画像を表示するモニター。',
+      outputs: [{ id: 'mirrorOut', label: 'ブロック状態コピー' }],
+      description: '画面完成ブロックに接続して表示。「ブロック状態コピー」出力ピンをブロック状態コピーへ繋ぐと画面を別の場所へ移して表示できる。',
       initState: () => ({ screenData: null }),
       evaluate: (inp, st) => {
         st.screenData =
           inp.in && typeof inp.in === 'object' && inp.in.__kind === 'screen' && inp.in.ready
             ? inp.in
             : null;
-        return {};
+        return { mirrorOut: st.screenData || 0 };
       }
     },
 
