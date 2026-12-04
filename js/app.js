@@ -299,83 +299,22 @@
           blk.state.comment = inp.value.slice(0, 50);
         });
         addRow('コメント(50字):', inp);
-      } else if (blk.type === 'scr_bg') {
-        const inp = document.createElement('input');
-        inp.type = 'color';
-        inp.value = blk.state.bgColor || '#1e293b';
-        inp.addEventListener('input', () => { blk.state.bgColor = inp.value; });
-        addRow('背景色:', inp);
-      } else if (blk.type === 'scr_res') {
-        const inp = document.createElement('input');
-        inp.type = 'range';
-        inp.min = '3';
-        inp.max = '25';
-        inp.value = blk.state.res || 9;
-        const valSpan = document.createElement('span');
-        valSpan.textContent = `${inp.value}×${inp.value}`;
-        inp.addEventListener('input', () => {
-          blk.state.res = parseInt(inp.value, 10);
-          valSpan.textContent = `${blk.state.res}×${blk.state.res}`;
+      } else if (blk.type === 'scr_move') {
+        const sel = document.createElement('select');
+        [
+          ['horizontal', '左右往復'],
+          ['vertical', '上下往復'],
+          ['bounce', '跳ね返り'],
+          ['orbit', '回転周回']
+        ].forEach(([val, label]) => {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = label;
+          if (blk.state.pattern === val) opt.selected = true;
+          sel.appendChild(opt);
         });
-        const wrap = document.createElement('div');
-        wrap.style.display = 'flex';
-        wrap.style.alignItems = 'center';
-        wrap.style.gap = '6px';
-        wrap.appendChild(inp);
-        wrap.appendChild(valSpan);
-        addRow('画素数:', wrap);
-      } else if (blk.type === 'scr_text') {
-        const txt = document.createElement('input');
-        txt.type = 'text';
-        txt.value = blk.state.text || '';
-        txt.addEventListener('input', () => { blk.state.text = txt.value; });
-        addRow('表示文字:', txt);
-
-        const sz = document.createElement('input');
-        sz.type = 'number';
-        sz.min = '1';
-        sz.max = '10';
-        sz.value = blk.state.size || 5;
-        sz.addEventListener('input', () => { blk.state.size = Math.max(1, Math.min(10, parseInt(sz.value, 10) || 1)); });
-        addRow('大きさ(1-10):', sz);
-
-        const col = document.createElement('input');
-        col.type = 'color';
-        col.value = blk.state.color || '#ffffff';
-        col.addEventListener('input', () => { blk.state.color = col.value; });
-        addRow('文字色:', col);
-      } else if (blk.type === 'scr_ctrl' || blk.type === 'scr_move') {
-        const col = document.createElement('input');
-        col.type = 'color';
-        col.value = blk.state.color || '#38bdf8';
-        col.addEventListener('input', () => { blk.state.color = col.value; });
-        addRow('色:', col);
-
-        const sz = document.createElement('input');
-        sz.type = 'number';
-        sz.min = '1';
-        sz.max = '10';
-        sz.value = blk.state.size || 1;
-        sz.addEventListener('input', () => { blk.state.size = Math.max(1, Math.min(10, parseInt(sz.value, 10) || 1)); });
-        addRow('大きさ:', sz);
-
-        if (blk.type === 'scr_move') {
-          const sel = document.createElement('select');
-          [
-            ['horizontal', '左右往復'],
-            ['vertical', '上下往復'],
-            ['bounce', '跳ね返り'],
-            ['orbit', '回転周回']
-          ].forEach(([val, label]) => {
-            const opt = document.createElement('option');
-            opt.value = val;
-            opt.textContent = label;
-            if (blk.state.pattern === val) opt.selected = true;
-            sel.appendChild(opt);
-          });
-          sel.addEventListener('change', () => { blk.state.pattern = sel.value; });
-          addRow('移動パターン:', sel);
-        }
+        sel.addEventListener('change', () => { blk.state.pattern = sel.value; });
+        addRow('移動パターン:', sel);
       } else if (blk.type === 'scr_image') {
         const fileInp = document.createElement('input');
         fileInp.type = 'file';
@@ -404,9 +343,11 @@
       } else if (
         blk.type === 'net_send' ||
         blk.type === 'net_recv' ||
+        blk.type === 'net_chat_send' ||
         blk.type === 'net_chat_recv' ||
         blk.type === 'net_block_send' ||
-        blk.type === 'net_block_recv'
+        blk.type === 'net_block_recv' ||
+        blk.type === 'net_temp_chat'
       ) {
         const chInp = document.createElement('input');
         chInp.type = 'text';
@@ -414,55 +355,6 @@
         chInp.value = blk.state.channel || 'ch1';
         chInp.addEventListener('input', () => { blk.state.channel = chInp.value.trim().slice(0, 20) || 'ch1'; });
         addRow('チャンネル:', chInp);
-      } else if (blk.type === 'net_chat_send') {
-        const chInp = document.createElement('input');
-        chInp.type = 'text';
-        chInp.maxLength = 20;
-        chInp.value = blk.state.channel || 'chat1';
-        chInp.addEventListener('input', () => { blk.state.channel = chInp.value.trim().slice(0, 20) || 'chat1'; });
-        addRow('チャンネル:', chInp);
-
-        const msgInp = document.createElement('input');
-        msgInp.type = 'text';
-        msgInp.maxLength = 50;
-        msgInp.value = (blk.state.message || '').slice(0, 50);
-        msgInp.addEventListener('input', () => { blk.state.message = msgInp.value.slice(0, 50); });
-        addRow('送信文字(50字):', msgInp);
-      } else if (blk.type === 'net_temp_chat') {
-        const chInp = document.createElement('input');
-        chInp.type = 'text';
-        chInp.maxLength = 20;
-        chInp.value = blk.state.channel || 'tchat1';
-        chInp.addEventListener('input', () => { blk.state.channel = chInp.value.trim().slice(0, 20) || 'tchat1'; });
-        addRow('チャンネル:', chInp);
-
-        const msgInp = document.createElement('input');
-        msgInp.type = 'text';
-        msgInp.maxLength = 20;
-        msgInp.placeholder = '最大20文字まで';
-        msgInp.value = (blk.state.draft || '').slice(0, 20);
-        msgInp.addEventListener('input', () => { blk.state.draft = msgInp.value.slice(0, 20); });
-        addRow('発言(20字迄):', msgInp);
-
-        const sendBtn = document.createElement('button');
-        sendBtn.className = 'btn btn-primary';
-        sendBtn.style.width = '100%';
-        sendBtn.textContent = '📨 発言する（最新10件のみ保存）';
-        sendBtn.addEventListener('click', () => {
-          const rid = blk.state.lastRoomId || (blk.inputValues.conn && blk.inputValues.conn.roomId);
-          if (!rid || !blk.state.active) {
-            showToast('先に「オンライン接続」ブロックに繋いでください');
-            return;
-          }
-          const txt = (msgInp.value || '').trim().slice(0, 20);
-          if (!txt) return;
-          if (CC.onlineService && CC.onlineService.postTempChat(rid, blk.state.channel || 'tchat1', txt)) {
-            msgInp.value = '';
-            blk.state.draft = '';
-            showToast('一時チャットに発言しました');
-          }
-        });
-        inspectorControls.appendChild(sendBtn);
       }
     }
 
@@ -478,7 +370,7 @@
       if (!paletteCatTabs) return;
       paletteCatTabs.innerHTML = '';
       const tabs = [{ id: 'all', name: 'すべて' }].concat(
-        CC.CATEGORIES.map((c) => ({ id: c.id, name: c.name.replace(/^[^\s]+\s/, '').slice(0, 5) }))
+        CC.CATEGORIES.map((c) => ({ id: c.id, name: c.name.replace(/^[^\s]+\s/, '') }))
       );
       tabs.forEach((t) => {
         const pill = document.createElement('button');
@@ -524,12 +416,10 @@
         items.forEach((def) => {
           const btn = document.createElement('button');
           btn.className = 'block-item';
+          btn.style.borderTopColor = def.color;
           btn.innerHTML = `
-            <div class="block-chip-badge" style="background:${def.color}">${def.short.slice(0, 4)}</div>
-            <div class="block-item-text">
-              <span class="block-item-name">${def.name}</span>
-              <span class="block-item-sub">IN:${def.inputs.length} / OUT:${def.outputs.length}</span>
-            </div>
+            <span class="block-chip-badge" style="background:${def.color}">${def.short}</span>
+            <span class="block-item-name">${def.name}</span>
           `;
           btn.addEventListener('mouseenter', () => showInspector(def));
           btn.addEventListener('mousedown', (e) => {

@@ -930,20 +930,46 @@
       category: 'routing',
       color: '#c62828',
       width: 114,
-      height: 74,
+      height: 62,
       interactive: true,
       inputs: [
-        { id: 'in', label: 'IN' },
-        { id: 'ctrl', label: '遮断' }
+        { id: 'in', label: 'IN' }
       ],
       outputs: [{ id: 'out', label: 'OUT' }],
-      description: '電気を遮断するブロック。本体クリックまたは「遮断」入力ONで電気を完全に止める。',
-      initState: () => ({ blocked: true }),
+      description: '電気を遮断するブロック（入力1ピン）。本体クリックで遮断ON/OFFを切り替える。',
+      initState: () => ({ blocked: true, activeCut: true }),
       onClick: (st) => { st.blocked = !st.blocked; },
       evaluate: (inp, st) => {
-        const isCut = st.blocked || !!inp.ctrl;
+        const isCut = !!st.blocked;
         st.activeCut = isCut;
         return { out: isCut ? 0 : (inp.in || 0) };
+      }
+    },
+    {
+      type: 'power_dist',
+      name: '電力分散',
+      short: 'DIST',
+      category: 'routing',
+      color: '#00838f',
+      width: 126,
+      height: 114,
+      interactive: true,
+      inputs: [{ id: 'in', label: '電力' }],
+      outputs: [
+        { id: 'o1', label: '1' },
+        { id: 'o2', label: '2' },
+        { id: 'o3', label: '3' },
+        { id: 'o4', label: '4' }
+      ],
+      description: '入力ピンに1つの電力をつなぎ、電力の状態を保存（保持）しながら4つに分散させる。クリックで保持リセット。',
+      initState: () => ({ savedPower: 0 }),
+      onClick: (st) => { st.savedPower = 0; },
+      evaluate: (inp, st) => {
+        if (inp.in) {
+          st.savedPower = inp.in;
+        }
+        const v = st.savedPower || 0;
+        return { o1: v, o2: v, o3: v, o4: v };
       }
     },
     {
@@ -1206,22 +1232,16 @@
       color: '#e64a19',
       width: 128,
       height: 76,
-      interactive: true,
       inputs: [
         { id: 'in', label: '準備' },
         { id: 'col', label: '色' }
       ],
       outputs: [{ id: 'out', label: '背景' }],
-      description: '画面準備ブロックに接続し背景の色を設定。色ブロックを「色」ピンへ接続しても指定可能。',
+      description: '画面準備ブロックに接続。「色ブロック」を色ピンへ接続して背景の色を設定する。',
       initState: () => ({ bgColor: '#1e293b', effColor: '#1e293b' }),
-      onClick: (st) => {
-        const presets = ['#1e293b', '#0f172a', '#1e3a8a', '#14532d', '#4c1d95', '#7f1d1d', '#ffffff'];
-        const idx = presets.indexOf(st.bgColor);
-        st.bgColor = presets[(idx + 1) % presets.length];
-      },
       evaluate: (inp, st) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
-        const activeColor = extCol || st.bgColor;
+        const activeColor = extCol || st.bgColor || '#1e293b';
         st.effColor = activeColor;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         return {
@@ -1241,19 +1261,20 @@
       short: 'RES',
       category: 'screen',
       color: '#f4511e',
-      width: 130,
-      height: 68,
-      interactive: true,
-      inputs: [{ id: 'in', label: '背景' }],
+      width: 134,
+      height: 78,
+      inputs: [
+        { id: 'in', label: '背景' },
+        { id: 'num', label: '数値' }
+      ],
       outputs: [{ id: 'out', label: '画素' }],
-      description: '画面背景ブロックに接続し画素数(3x3〜25x25)を選択。画面文字表示とは接続できない。',
+      description: '画面背景に接続。「数値」ピンに数値ブロックを接続して画素数(3x3〜25x25)を設定。画面文字表示とは接続不可。',
       initState: () => ({ res: 9 }),
-      onClick: (st) => {
-        st.res = st.res >= 25 ? 3 : st.res + 2;
-      },
       evaluate: (inp, st) => {
+        const extNum = (inp.num && typeof inp.num === 'object' && inp.num.__kind === 'num') ? inp.num.value : null;
+        const res = Math.max(3, Math.min(25, Math.round(extNum !== null ? extNum : (st.res || 9))));
+        st.res = res;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
-        const res = Math.max(3, Math.min(25, Number(st.res) || 9));
         return {
           out: {
             __kind: 'screen',
@@ -1271,27 +1292,37 @@
       short: 'TXT',
       category: 'screen',
       color: '#fb8c00',
-      width: 140,
-      height: 82,
+      width: 146,
+      height: 112,
       inputs: [
         { id: 'in', label: '背景' },
+        { id: 'txt', label: '文字' },
+        { id: 'sizeNum', label: '数値(大)' },
         { id: 'col', label: '色' }
       ],
       outputs: [{ id: 'out', label: '文字' }],
-      description: '画面背景ブロックに接続し、表示する文字・大きさ(1〜10)・色を指定（色ブロック接続可）。画面画素数とは接続不可。',
-      initState: () => ({ text: 'HELLO', size: 5, color: '#ffffff', effColor: '#ffffff' }),
+      description: '画面背景に接続。文字・大きさ(1〜10)・色はそれぞれ「文字」「数値」「色」ブロックを接続して指定。画面画素数とは接続不可。',
+      initState: () => ({ text: '', size: 5, color: '#ffffff', effColor: '#ffffff' }),
       evaluate: (inp, st) => {
+        const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
+        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const activeText = extText !== null ? extText : (st.text || '');
+        const activeSize = Math.max(1, Math.min(10, Math.round(extSize !== null ? extSize : (st.size || 5))));
         const activeColor = extCol || st.color || '#ffffff';
+        st.text = activeText;
+        st.size = activeSize;
         st.effColor = activeColor;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         const layers = inp.in.layers.slice();
-        layers.push({
-          kind: 'text',
-          text: st.text || '',
-          size: Math.max(1, Math.min(10, Number(st.size) || 5)),
-          color: activeColor
-        });
+        if (activeText) {
+          layers.push({
+            kind: 'text',
+            text: activeText,
+            size: activeSize,
+            color: activeColor
+          });
+        }
         return {
           out: {
             __kind: 'screen',
@@ -1309,26 +1340,29 @@
       short: 'CTRL',
       category: 'screen',
       color: '#ff7043',
-      width: 136,
-      height: 144,
+      width: 142,
+      height: 162,
       inputs: [
         { id: 'in', label: '画素' },
         { id: 'col', label: '色' },
+        { id: 'sizeNum', label: '数値(大)' },
         { id: 'up', label: '上' },
         { id: 'down', label: '下' },
         { id: 'left', label: '左' },
         { id: 'right', label: '右' }
       ],
       outputs: [{ id: 'out', label: '操作' }],
-      description: '画面画素数ブロックに接続し色と大きさを指定（色ブロック接続可）。上下左右ピンでドットを操作できる。',
+      description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。上下左右ピンでドット操作。',
       initState: () => ({ color: '#38bdf8', effColor: '#38bdf8', size: 1, x: 4, y: 4, stepTick: 0 }),
       evaluate: (inp, st, ctx) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
         const activeColor = extCol || st.color || '#38bdf8';
         st.effColor = activeColor;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         const res = inp.in.res || 9;
-        const size = Math.max(1, Math.min(res, Number(st.size) || 1));
+        const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
+        st.size = size;
         if (ctx.tick - st.stepTick >= 3) {
           let moved = false;
           if (inp.up) { st.y -= 1; moved = true; }
@@ -1358,23 +1392,26 @@
       short: 'MOVE',
       category: 'screen',
       color: '#ff5722',
-      width: 136,
-      height: 98,
+      width: 142,
+      height: 118,
       inputs: [
         { id: 'in', label: '画素' },
         { id: 'col', label: '色' },
+        { id: 'sizeNum', label: '数値(大)' },
         { id: 'clk', label: 'CLK' }
       ],
       outputs: [{ id: 'out', label: '移動' }],
-      description: '画面画素数ブロックに接続し色・大きさ・移動パターンを指定（色ブロック接続可）。',
+      description: '画面画素数に接続。色・大きさは「色」「数値」ブロックを接続して指定。移動パターンは右下設定で選択。',
       initState: () => ({ color: '#facc15', effColor: '#facc15', size: 1, pattern: 'horizontal', x: 0, y: 2, dx: 1, dy: 1, prevClk: 0, lastTick: 0 }),
       evaluate: (inp, st, ctx) => {
         const extCol = (inp.col && typeof inp.col === 'object' && inp.col.__kind === 'color') ? inp.col.color : null;
+        const extSize = (inp.sizeNum && typeof inp.sizeNum === 'object' && inp.sizeNum.__kind === 'num') ? inp.sizeNum.value : null;
         const activeColor = extCol || st.color || '#facc15';
         st.effColor = activeColor;
         if (!inp.in || inp.in.__kind !== 'screen' || !inp.in.ready) return { out: 0 };
         const res = inp.in.res || 9;
-        const size = Math.max(1, Math.min(res, Number(st.size) || 1));
+        const size = Math.max(1, Math.min(res, Math.round(extSize !== null ? extSize : (st.size || 1))));
+        st.size = size;
         const maxPos = Math.max(0, res - size);
         const clk = inp.clk ? 1 : 0;
         const trigger = (clk && !st.prevClk) || (!inp.clk && ctx.tick - st.lastTick >= 5);
@@ -1607,23 +1644,26 @@
       short: 'TX-MSG',
       category: 'online',
       color: '#0284c7',
-      width: 152,
-      height: 86,
+      width: 156,
+      height: 102,
       inputs: [
         { id: 'conn', label: '接続' },
-        { id: 'send', label: '送信' }
+        { id: 'txt', label: '文字' },
+        { id: 'send', label: '電力' }
       ],
       outputs: [{ id: 'ok', label: '完了' }],
-      description: '右下パネルでメッセージ(最大50文字)を設定し、「送信」ピンONでオンライン送信。',
-      initState: () => ({ channel: 'chat1', message: 'こんにちは！', prevSend: 0, sentFlash: 0, lastRoomId: null }),
+      description: '「文字」ピンに文字ブロックを接続し、「電力」ピンONでオンライン送信する。',
+      initState: () => ({ channel: 'chat1', message: '', prevSend: 0, sentFlash: 0, lastRoomId: null }),
       evaluate: (inp, st) => {
         const isOnline = inp.conn && inp.conn.__kind === 'online';
         if (isOnline) st.lastRoomId = inp.conn.roomId;
+        const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
+        if (extText !== null) st.message = extText;
         const trig = inp.send ? 1 : 0;
         let pulsed = 0;
-        if (isOnline && trig && !st.prevSend) {
+        if (isOnline && trig && !st.prevSend && st.message) {
           const svc = global.ComputerCreate.onlineService;
-          if (svc) svc.publishChat(inp.conn.roomId, st.channel || 'chat1', st.message || '');
+          if (svc) svc.publishChat(inp.conn.roomId, st.channel || 'chat1', st.message);
           st.sentFlash = 8;
           pulsed = 1;
         }
@@ -1756,16 +1796,16 @@
       short: 'T-CHAT',
       category: 'online',
       color: '#0284c7',
-      width: 244,
+      width: 248,
       height: 214,
       inputs: [
         { id: 'conn', label: '接続' },
-        { id: 'send', label: '発言' },
+        { id: 'pwr', label: '電力' },
         { id: 'txt', label: '文字' }
       ],
       outputs: [{ id: 'newMsg', label: '新着' }],
-      description: '1回の発言は最大20文字まで。最新10回分だけ保存され、それ以前の履歴は自動削除される一時チャット。',
-      initState: () => ({ channel: 'tchat1', draft: '', messages: [], prevSend: 0, lastCountTs: 0, active: false, lastRoomId: null }),
+      description: '「文字」ブロックで発言内容を指定し、「電力」ピンへ電気を流すと発言（最大20文字・最新10回まで保存、それ以前は自動削除）。',
+      initState: () => ({ channel: 'tchat1', messages: [], prevPwr: 0, lastCountTs: 0, active: false, lastRoomId: null }),
       evaluate: (inp, st) => {
         if (!inp.conn || inp.conn.__kind !== 'online') {
           st.active = false;
@@ -1774,15 +1814,15 @@
         st.active = true;
         st.lastRoomId = inp.conn.roomId;
         const svc = global.ComputerCreate.onlineService;
-        const trig = inp.send ? 1 : 0;
-        if (trig && !st.prevSend && svc) {
-          const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
-          const msg = (extText !== null ? extText : st.draft || '').trim().slice(0, 20);
+        const pwr = inp.pwr ? 1 : 0;
+        if (pwr && !st.prevPwr && svc) {
+          const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : '';
+          const msg = String(extText || '').trim().slice(0, 20);
           if (msg) {
             svc.postTempChat(inp.conn.roomId, st.channel || 'tchat1', msg);
           }
         }
-        st.prevSend = trig;
+        st.prevPwr = pwr;
 
         const list = svc ? svc.subscribeTempChat(inp.conn.roomId, st.channel || 'tchat1') : [];
         st.messages = list;

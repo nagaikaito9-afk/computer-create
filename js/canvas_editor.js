@@ -677,6 +677,15 @@
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(cut ? '⛔ 遮断中' : '⚡ 通電中', cx + 4, cy + 1);
+      } else if (b.type === 'power_dist') {
+        const has = !!b.state.savedPower;
+        ctx.fillStyle = has ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(has ? '⚡ 保存ON' : '待機 (0)', cx + 2, cy - 6);
+        ctx.fillStyle = '#7dd3fc';
+        ctx.font = '9px sans-serif';
+        ctx.fillText('クリックで解除', cx + 2, cy + 12);
       } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
         ctx.fillStyle = '#e1bee7';
         ctx.font = 'bold 20px monospace';
@@ -764,9 +773,11 @@
         const lv = b.state.lastVal;
         const valText =
           lv && typeof lv === 'object' && lv.__kind === 'num' ? `NUM:${lv.value}` :
-          lv && typeof lv === 'object' && lv.__kind === 'color' ? `COL:${lv.color}` :
+            lv && typeof lv === 'object' && lv.__kind === 'color' ? `COL:${lv.color}` :
+              `VAL:${lv ? 1 : 0}`;
+        lv && typeof lv === 'object' && lv.__kind === 'color' ? `COL:${lv.color}` :
           lv && typeof lv === 'object' && lv.__kind === 'text' ? `"${String(lv.text || '').slice(0, 6)}"` :
-          `VAL:${lv ? 1 : 0}`;
+            `VAL:${lv ? 1 : 0}`;
         ctx.fillStyle = lv ? '#69f0ae' : '#94a3b8';
         ctx.font = 'bold 10px monospace';
         ctx.fillText(valText, cx - 2, cy + 11);
@@ -942,208 +953,209 @@
           const line = txt.slice(idx * 10, (idx + 1) * 10);
           if (line) ctx.fillText(line, b.x + 58, b.y + 50 + idx * 20);
         }
-        if (b.state.liveText !== null && b.state.liveText !== undefined) {
-          ctx.fillStyle = '#fde047';
-          ctx.font = 'bold 13px sans-serif';
-          ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
-        } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
-          ctx.fillStyle = '#ffd54f';
-          ctx.font = 'bold 16px monospace';
-          ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
+        if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
+          if (b.state.liveText !== null && b.state.liveText !== undefined) {
+            ctx.fillStyle = '#fde047';
+            ctx.font = 'bold 13px sans-serif';
+            ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
+          } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
+            ctx.fillStyle = '#ffd54f';
+            ctx.font = 'bold 16px monospace';
+            ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
+          }
+          ctx.fillStyle = '#4caf50';
+          ctx.font = '9px monospace';
+          ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
+        } else if (b.type === 'counter_dec') {
+          ctx.fillStyle = '#0e141f';
+          this._roundRect(ctx, cx - 18, cy - 16, 36, 32, 5);
+          ctx.fill();
+          ctx.fillStyle = '#4dd0e1';
+          ctx.font = 'bold 17px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(b.state.count || 0).padStart(2, '0'), cx, cy + 1);
+        } else if (b.type === 'counter_bin') {
+          const val = b.state.count || 0;
+          ctx.fillStyle = '#0e141f';
+          this._roundRect(ctx, cx - 22, cy - 20, 44, 40, 5);
+          ctx.fill();
+          ctx.fillStyle = '#64ffda';
+          ctx.font = 'bold 15px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(val), cx, cy - 4);
+          ctx.fillStyle = '#90a4ae';
+          ctx.font = '10px monospace';
+          ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy + 11);
+        } else if (b.type === 'reg4') {
+          const val = b.state.val || 0;
+          ctx.fillStyle = '#80cbc4';
+          ctx.font = 'bold 13px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy);
+        } else if (b.type === 'ram4') {
+          const addr = b.state.addr || 0;
+          const v = (b.state.mem && b.state.mem[addr]) || 0;
+          ctx.fillStyle = '#80deea';
+          ctx.font = 'bold 11px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`@${addr}: ${v.toString(16).toUpperCase()}`, cx + 4, cy);
+        } else if (b.type === 'buzzer') {
+          ctx.fillStyle = b.state.on ? '#ffee58' : '#78909c';
+          ctx.font = '16px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(b.state.on ? '🔊' : '🔈', cx + 4, cy + 1);
+        } else {
+          // 汎用ショートラベル
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = 'bold 12px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(def.short, cx, cy + 1);
         }
-        ctx.fillStyle = '#4caf50';
-        ctx.font = '9px monospace';
-        ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
-      } else if (b.type === 'counter_dec') {
-        ctx.fillStyle = '#0e141f';
-        this._roundRect(ctx, cx - 18, cy - 16, 36, 32, 5);
-        ctx.fill();
-        ctx.fillStyle = '#4dd0e1';
-        ctx.font = 'bold 17px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(String(b.state.count || 0).padStart(2, '0'), cx, cy + 1);
-      } else if (b.type === 'counter_bin') {
-        const val = b.state.count || 0;
-        ctx.fillStyle = '#0e141f';
-        this._roundRect(ctx, cx - 22, cy - 20, 44, 40, 5);
-        ctx.fill();
-        ctx.fillStyle = '#64ffda';
-        ctx.font = 'bold 15px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(String(val), cx, cy - 4);
-        ctx.fillStyle = '#90a4ae';
-        ctx.font = '10px monospace';
-        ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy + 11);
-      } else if (b.type === 'reg4') {
-        const val = b.state.val || 0;
-        ctx.fillStyle = '#80cbc4';
-        ctx.font = 'bold 13px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(val.toString(2).padStart(4, '0'), cx, cy);
-      } else if (b.type === 'ram4') {
-        const addr = b.state.addr || 0;
-        const v = (b.state.mem && b.state.mem[addr]) || 0;
-        ctx.fillStyle = '#80deea';
-        ctx.font = 'bold 11px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`@${addr}: ${v.toString(16).toUpperCase()}`, cx + 4, cy);
-      } else if (b.type === 'buzzer') {
-        ctx.fillStyle = b.state.on ? '#ffee58' : '#78909c';
-        ctx.font = '16px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(b.state.on ? '🔊' : '🔈', cx + 4, cy + 1);
-      } else {
-        // 汎用ショートラベル
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = 'bold 12px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(def.short, cx, cy + 1);
-      }
-    }
-
-    _drawScreenMonitor(ctx, b) {
-      const mx = b.x + 42;
-      const my = b.y + 30;
-      const mw = 172;
-      const mh = 180;
-      const sd = b.state.screenData;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(mx, my, mw, mh);
-      ctx.clip();
-
-      if (!sd || !sd.ready) {
-        ctx.fillStyle = '#070a0f';
-        ctx.fillRect(mx, my, mw, mh);
-        ctx.fillStyle = '#475569';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('NO SIGNAL', mx + mw / 2, my + mh / 2);
-        ctx.restore();
-        ctx.strokeStyle = '#334155';
-        ctx.strokeRect(mx, my, mw, mh);
-        return;
       }
 
-      // 背景色
-      ctx.fillStyle = sd.bgColor || '#111827';
-      ctx.fillRect(mx, my, mw, mh);
+      _drawScreenMonitor(ctx, b) {
+        const mx = b.x + 42;
+        const my = b.y + 30;
+        const mw = 172;
+        const mh = 180;
+        const sd = b.state.screenData;
 
-      // 画像レイヤー
-      const layers = sd.layers || [];
-      layers.forEach((l) => {
-        if (l.kind === 'image' && l.dataUrl) {
-          let img = this.imageCache.get(l.dataUrl);
-          if (!img) {
-            img = new Image();
-            img.src = l.dataUrl;
-            this.imageCache.set(l.dataUrl, img);
-          }
-          if (img.complete && img.naturalWidth > 0) {
-            ctx.drawImage(img, mx, my, mw, mh);
-          }
-        }
-      });
-
-      // 画素数グリッド（3x3〜25x25）
-      if (sd.res) {
-        const res = sd.res;
-        const cellW = mw / res;
-        const cellH = mh / res;
-
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 0.8;
+        ctx.save();
         ctx.beginPath();
-        for (let i = 1; i < res; i++) {
-          ctx.moveTo(mx + i * cellW, my);
-          ctx.lineTo(mx + i * cellW, my + mh);
-          ctx.moveTo(mx, my + i * cellH);
-          ctx.lineTo(mx + mw, my + i * cellH);
-        }
-        ctx.stroke();
+        ctx.rect(mx, my, mw, mh);
+        ctx.clip();
 
-        // ピクセル（操作・移動）レイヤー
+        if (!sd || !sd.ready) {
+          ctx.fillStyle = '#070a0f';
+          ctx.fillRect(mx, my, mw, mh);
+          ctx.fillStyle = '#475569';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('NO SIGNAL', mx + mw / 2, my + mh / 2);
+          ctx.restore();
+          ctx.strokeStyle = '#334155';
+          ctx.strokeRect(mx, my, mw, mh);
+          return;
+        }
+
+        // 背景色
+        ctx.fillStyle = sd.bgColor || '#111827';
+        ctx.fillRect(mx, my, mw, mh);
+
+        // 画像レイヤー
+        const layers = sd.layers || [];
         layers.forEach((l) => {
-          if (l.kind === 'pixel') {
-            ctx.fillStyle = l.color || '#38bdf8';
-            ctx.fillRect(
-              mx + l.x * cellW + 1,
-              my + l.y * cellH + 1,
-              l.size * cellW - 2,
-              l.size * cellH - 2
-            );
+          if (l.kind === 'image' && l.dataUrl) {
+            let img = this.imageCache.get(l.dataUrl);
+            if (!img) {
+              img = new Image();
+              img.src = l.dataUrl;
+              this.imageCache.set(l.dataUrl, img);
+            }
+            if (img.complete && img.naturalWidth > 0) {
+              ctx.drawImage(img, mx, my, mw, mh);
+            }
           }
         });
-      }
 
-      // 文字レイヤー
-      layers.forEach((l) => {
-        if (l.kind === 'text') {
-          const pxSize = 8 + (l.size || 5) * 4;
-          ctx.fillStyle = l.color || '#ffffff';
-          ctx.font = `bold ${pxSize}px "Segoe UI", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(l.text || '', mx + mw / 2, my + mh / 2);
+        // 画素数グリッド（3x3〜25x25）
+        if (sd.res) {
+          const res = sd.res;
+          const cellW = mw / res;
+          const cellH = mh / res;
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          for (let i = 1; i < res; i++) {
+            ctx.moveTo(mx + i * cellW, my);
+            ctx.lineTo(mx + i * cellW, my + mh);
+            ctx.moveTo(mx, my + i * cellH);
+            ctx.lineTo(mx + mw, my + i * cellH);
+          }
+          ctx.stroke();
+
+          // ピクセル（操作・移動）レイヤー
+          layers.forEach((l) => {
+            if (l.kind === 'pixel') {
+              ctx.fillStyle = l.color || '#38bdf8';
+              ctx.fillRect(
+                mx + l.x * cellW + 1,
+                my + l.y * cellH + 1,
+                l.size * cellW - 2,
+                l.size * cellH - 2
+              );
+            }
+          });
         }
-      });
 
-      ctx.restore();
-      ctx.strokeStyle = '#ff8a65';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(mx, my, mw, mh);
-    }
+        // 文字レイヤー
+        layers.forEach((l) => {
+          if (l.kind === 'text') {
+            const pxSize = 8 + (l.size || 5) * 4;
+            ctx.fillStyle = l.color || '#ffffff';
+            ctx.font = `bold ${pxSize}px "Segoe UI", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(l.text || '', mx + mw / 2, my + mh / 2);
+          }
+        });
 
-    _drawSevenSegment(ctx, x, y, w, h, value) {
-      ctx.fillStyle = '#0a0e14';
-      this._roundRect(ctx, x, y, w, h, 5);
-      ctx.fill();
-      const pat = SEG7_PATTERNS[value & 15] || SEG7_PATTERNS[0];
-      const pad = 7;
-      const segW = w - pad * 2;
-      const segH = (h - pad * 2) / 2;
-      const segs = [
-        [x + pad, y + pad, x + pad + segW, y + pad],                             // a
-        [x + pad + segW, y + pad, x + pad + segW, y + pad + segH],               // b
-        [x + pad + segW, y + pad + segH, x + pad + segW, y + pad + segH * 2],    // c
-        [x + pad, y + pad + segH * 2, x + pad + segW, y + pad + segH * 2],       // d
-        [x + pad, y + pad + segH, x + pad, y + pad + segH * 2],                  // e
-        [x + pad, y + pad, x + pad, y + pad + segH],                             // f
-        [x + pad, y + pad + segH, x + pad + segW, y + pad + segH]                // g
-      ];
-      ctx.lineCap = 'round';
-      ctx.lineWidth = 4;
-      for (let i = 0; i < 7; i++) {
-        ctx.strokeStyle = pat[i] ? '#ff5252' : '#26181c';
+        ctx.restore();
+        ctx.strokeStyle = '#ff8a65';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(mx, my, mw, mh);
+      }
+
+      _drawSevenSegment(ctx, x, y, w, h, value) {
+        ctx.fillStyle = '#0a0e14';
+        this._roundRect(ctx, x, y, w, h, 5);
+        ctx.fill();
+        const pat = SEG7_PATTERNS[value & 15] || SEG7_PATTERNS[0];
+        const pad = 7;
+        const segW = w - pad * 2;
+        const segH = (h - pad * 2) / 2;
+        const segs = [
+          [x + pad, y + pad, x + pad + segW, y + pad],                             // a
+          [x + pad + segW, y + pad, x + pad + segW, y + pad + segH],               // b
+          [x + pad + segW, y + pad + segH, x + pad + segW, y + pad + segH * 2],    // c
+          [x + pad, y + pad + segH * 2, x + pad + segW, y + pad + segH * 2],       // d
+          [x + pad, y + pad + segH, x + pad, y + pad + segH * 2],                  // e
+          [x + pad, y + pad, x + pad, y + pad + segH],                             // f
+          [x + pad, y + pad + segH, x + pad + segW, y + pad + segH]                // g
+        ];
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 4;
+        for (let i = 0; i < 7; i++) {
+          ctx.strokeStyle = pat[i] ? '#ff5252' : '#26181c';
+          ctx.beginPath();
+          ctx.moveTo(segs[i][0], segs[i][1]);
+          ctx.lineTo(segs[i][2], segs[i][3]);
+          ctx.stroke();
+        }
+      }
+
+      _roundRect(ctx, x, y, w, h, r) {
         ctx.beginPath();
-        ctx.moveTo(segs[i][0], segs[i][1]);
-        ctx.lineTo(segs[i][2], segs[i][3]);
-        ctx.stroke();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      _roundRectTop(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.lineTo(x + w, y + h);
+        ctx.lineTo(x, y + h);
+        ctx.lineTo(x, y + r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
       }
     }
-
-    _roundRect(ctx, x, y, w, h, r) {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.arcTo(x + w, y, x + w, y + h, r);
-      ctx.arcTo(x + w, y + h, x, y + h, r);
-      ctx.arcTo(x, y + h, x, y, r);
-      ctx.arcTo(x, y, x + w, y, r);
-      ctx.closePath();
-    }
-
-    _roundRectTop(ctx, x, y, w, h, r) {
-      ctx.beginPath();
-      ctx.moveTo(x + r, y);
-      ctx.arcTo(x + w, y, x + w, y + h, r);
-      ctx.lineTo(x + w, y + h);
-      ctx.lineTo(x, y + h);
-      ctx.lineTo(x, y + r);
-      ctx.arcTo(x, y, x + w, y, r);
-      ctx.closePath();
-    }
-  }
 
   global.ComputerCreate.CircuitCanvasEditor = CircuitCanvasEditor;
 })(window);

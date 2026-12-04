@@ -293,9 +293,9 @@
     },
     {
       id: 16,
-      title: '実践11：画面に文字を表示しよう',
-      summary: '「電源」→「画面準備」→「画面背景」→「画面文字表示」→「画面完成」→「画面」をつないで文字を表示しましょう！',
-      hint: '画面文字表示は画面背景に接続します（画面画素数とは接続できません）。左下パネルで文字や大きさ(1〜10)を変更できます。',
+      title: '実践11：画面に文字を表示しよう（文字・数値・色ピン）',
+      summary: '「画面文字表示」には「文字」「数値」「色」ブロックをそれぞれの専用ピンへ接続して表示内容・大きさ・色を指定します！',
+      hint: '電源→文字ブロック→画面文字表示(文字)とつなぎ、さらに数値ブロック(大きさ)・色ブロック(色)をつなぐと画面に表示されます。',
       check: (sim) => {
         return sim.blocks.some(
           (b) =>
@@ -306,19 +306,28 @@
       },
       solution: {
         blocks: [
-          { id: 'b_1', type: 'power', x: 30, y: 160 },
-          { id: 'b_2', type: 'scr_prep', x: 160, y: 156 },
-          { id: 'b_3', type: 'scr_bg', x: 310, y: 154, state: { bgColor: '#1e3a8a' } },
-          { id: 'b_4', type: 'scr_text', x: 470, y: 150, state: { text: 'HELLO!', size: 6, color: '#fde047' } },
-          { id: 'b_5', type: 'scr_compose', x: 640, y: 130 },
-          { id: 'b_6', type: 'scr_display', x: 810, y: 80 }
+          { id: 'b_1', type: 'power', x: 20, y: 120 },
+          { id: 'b_2', type: 'scr_prep', x: 140, y: 116 },
+          { id: 'b_3', type: 'color_val', x: 140, y: 210, state: { color: '#1e3a8a' } },
+          { id: 'b_4', type: 'scr_bg', x: 290, y: 130 },
+          { id: 'b_5', type: 'text_val', x: 290, y: 230, state: { text: 'HELLO!' } },
+          { id: 'b_6', type: 'number_val', x: 290, y: 315, state: { value: 6 } },
+          { id: 'b_7', type: 'color_val', x: 290, y: 395, state: { color: '#fde047' } },
+          { id: 'b_8', type: 'scr_text', x: 470, y: 160 },
+          { id: 'b_9', type: 'scr_compose', x: 650, y: 140 },
+          { id: 'b_10', type: 'scr_display', x: 820, y: 80 }
         ],
         wires: [
           { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
-          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_3', toPin: 'in' },
-          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
-          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in1' },
-          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_5', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_3', fromPin: 'col', toBlockId: 'b_4', toPin: 'col' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_8', toPin: 'txt' },
+          { fromBlockId: 'b_6', fromPin: 'val', toBlockId: 'b_8', toPin: 'sizeNum' },
+          { fromBlockId: 'b_7', fromPin: 'col', toBlockId: 'b_8', toPin: 'col' },
+          { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_9', toPin: 'in1' },
+          { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in' }
         ]
       }
     },
@@ -412,9 +421,135 @@
     },
     {
       id: 20,
-      title: '実践15：自分だけのコンピューターを作ろう！',
-      summary: '全20ページ完走おめでとうございます！全57種類のブロック（論理ゲート・四則演算・数値・色・画面シリーズ・画像・テキストファイル・コメント・乱数生成・4分岐スプリッタ）を組み合わせて自由に制作しましょう！',
-      hint: '右上の「📦 サンプル回路」や右クリックメニューの「📋 複製」も活用してオリジナルマシンを設計してみてください。',
+      title: '実践15：新ブロック「電力分散」で電力を保存＆4分岐',
+      summary: '「電力分散」は入力に1度電気が入ると、その電力状態を保存しながら4つの出力ピンへ同時に分散します！プッシュボタン→電力分散→LED×2をつないで試しましょう。',
+      hint: 'ボタンを一瞬押すだけで電力が保存され、LEDが点灯し続けます。電力分散本体をクリックすると保存がリセットされます。',
+      check: (sim) => {
+        const dist = sim.blocks.some((b) => b.type === 'power_dist' && b.state.savedPower);
+        const litCount = sim.blocks.filter((b) => b.type === 'led' && b.state.on).length;
+        return dist && litCount >= 2;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 60, y: 150 },
+          { id: 'b_2', type: 'power_dist', x: 220, y: 130 },
+          { id: 'b_3', type: 'led', x: 420, y: 110 },
+          { id: 'b_4', type: 'led', x: 420, y: 190 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'in' },
+          { fromBlockId: 'b_2', fromPin: 'o1', toBlockId: 'b_3', toPin: 'in' },
+          { fromBlockId: 'b_2', fromPin: 'o2', toBlockId: 'b_4', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 21,
+      title: '実践16：オンライン接続・送信・受信の基本',
+      summary: '「電源」→「オンライン接続」をつなぎ、「オンライン送信」と「オンライン受信」を接続してみましょう！同じルームID＆チャンネル同士で電気・数値・色・文字を送受信できます。',
+      hint: 'オンラインブロックを削除すると、セキュリティと整理のためデータベースから該当ルームが自動削除されます。',
+      check: (sim) => {
+        const tx = sim.blocks.some((b) => b.type === 'net_send' && b.state.active);
+        const rx = sim.blocks.some((b) => b.type === 'net_recv' && b.state.active && b.outputValues.out);
+        return tx && rx;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 40, y: 120 },
+          { id: 'b_2', type: 'net_connect', x: 180, y: 110, state: { roomId: 'tut_room' } },
+          { id: 'b_3', type: 'switch', x: 180, y: 215, state: { on: true } },
+          { id: 'b_4', type: 'net_send', x: 380, y: 110, state: { channel: 'ch1' } },
+          { id: 'b_5', type: 'net_recv', x: 380, y: 220, state: { channel: 'ch1' } },
+          { id: 'b_6', type: 'led', x: 570, y: 230 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'in' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_5', toPin: 'conn' },
+          { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_6', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 22,
+      title: '実践17：オンラインブロック送信・受信で状態共有',
+      summary: '「オンラインブロック送信」の「対象」ピンにスイッチや数値ブロックをつなぎ、「オンラインブロック受信」で相手ブロックの見た目と状態をそのまま表示させましょう！',
+      hint: 'オンラインブロック受信のモニターに相手のブロック名とリアルタイム状態（ON/OFFや数値）が表示されます。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'net_block_recv' && b.state.snap && b.state.snap.name);
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 30, y: 110 },
+          { id: 'b_2', type: 'net_connect', x: 160, y: 100, state: { roomId: 'tut_blk' } },
+          { id: 'b_3', type: 'switch', x: 160, y: 210, state: { on: true } },
+          { id: 'b_4', type: 'net_block_send', x: 350, y: 100, state: { channel: 'blk1' } },
+          { id: 'b_5', type: 'net_block_recv', x: 560, y: 100, state: { channel: 'blk1' } }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'blk' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_5', toPin: 'conn' }
+        ]
+      }
+    },
+    {
+      id: 23,
+      title: '実践18：オンライン一時チャット（文字＋電力で発言）',
+      summary: '「オンライン一時チャット」は「文字」ブロックで発言内容（最大20文字）を決め、「電力」ピンへ電気を流すと発言します。履歴は最新10件のみ保存されます！',
+      hint: '電源→文字ブロック→一時チャット(文字)、さらに電源/ボタン→一時チャット(電力)をつなぐと発言が記録されます。',
+      check: (sim) => {
+        return sim.blocks.some((b) => b.type === 'net_temp_chat' && Array.isArray(b.state.messages) && b.state.messages.length >= 1);
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 30, y: 120 },
+          { id: 'b_2', type: 'net_connect', x: 170, y: 80, state: { roomId: 'tut_chat' } },
+          { id: 'b_3', type: 'text_val', x: 170, y: 200, state: { text: 'ヤッホー!' } },
+          { id: 'b_4', type: 'net_temp_chat', x: 370, y: 80, state: { channel: 'tchat1' } }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_2', toPin: 'pwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_3', toPin: 'pwr' },
+          { fromBlockId: 'b_2', fromPin: 'conn', toBlockId: 'b_4', toPin: 'conn' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'pwr' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'txt' }
+        ]
+      }
+    },
+    {
+      id: 24,
+      title: '実践19：使いにくい上級ブロックのコツ（MUX・RAM・レジスタ）',
+      summary: '「マルチプレクサ (2:1)」は SEL=0でA、SEL=1でBを選ぶ切替器です。スイッチでSELを切り替え、A(電源)とB(GND)の信号を選んでLEDに出力してみましょう！',
+      hint: 'ミニRAMは「A0,A1で番地を選び、WE=1の瞬間だけD0〜D3を保存」、4bitレジスタは「CLKが0→1になる瞬間にD0〜D3を記憶」するのがコツです。',
+      check: (sim) => {
+        const mux = sim.blocks.some((b) => b.type === 'mux2' && b.outputValues.out === 1);
+        const led = sim.blocks.some((b) => b.type === 'led' && b.state.on);
+        return mux && led;
+      },
+      solution: {
+        blocks: [
+          { id: 'b_1', type: 'power', x: 60, y: 90 },
+          { id: 'b_2', type: 'ground', x: 60, y: 165 },
+          { id: 'b_3', type: 'switch', x: 60, y: 240, state: { on: false } },
+          { id: 'b_4', type: 'mux2', x: 250, y: 140 },
+          { id: 'b_5', type: 'led', x: 440, y: 155 }
+        ],
+        wires: [
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_4', toPin: 'a' },
+          { fromBlockId: 'b_2', fromPin: 'out', toBlockId: 'b_4', toPin: 'b' },
+          { fromBlockId: 'b_3', fromPin: 'out', toBlockId: 'b_4', toPin: 'sel' },
+          { fromBlockId: 'b_4', fromPin: 'out', toBlockId: 'b_5', toPin: 'in' }
+        ]
+      }
+    },
+    {
+      id: 25,
+      title: '実践20：コンピュータークリエイト 2.3.1 マスター！',
+      summary: '全25ページ完走おめでとうございます！全67種類のブロック（論理ゲート・四則演算・数値・文字・色・画面シリーズ・電力分散・オンラインシリーズ）を使って自分だけのコンピューターを作りましょう！',
+      hint: '右クリックメニューの「📋 複製」やカテゴリタブ絞り込み、サンプル回路もぜひ活用してみてください。',
       check: () => false,
       solution: null
     }

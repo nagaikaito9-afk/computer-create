@@ -97,7 +97,7 @@
     }
 
     validateWireConnection(fromB, fromPin, toB, toPin) {
-      const passThrough = ['splitter', 'blocker'];
+      const passThrough = ['splitter', 'blocker', 'power_dist'];
       const ft = fromB.type;
       const tt = toB.type;
 
