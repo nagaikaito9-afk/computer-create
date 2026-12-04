@@ -115,15 +115,51 @@
       short: 'NUM',
       category: 'input',
       color: '#ff8f00',
-      width: 112,
-      height: 64,
+      width: 118,
+      height: 68,
       interactive: true,
-      inputs: [],
+      inputs: [{ id: 'ctrl', label: '操作' }],
       outputs: [{ id: 'val', label: '値' }],
-      description: '計算ブロック(+,-,×,÷,%)やクロック・テキスト画面に使う数値を出力。クリックで+1、右下パネルで任意入力。',
-      initState: () => ({ value: 5 }),
+      description: '計算ブロック(+,-,×,÷,%)やクロック・テキスト画面に使う数値を出力。操作ブロックを繋ぐと上=+1・下=-1で増減。',
+      initState: () => ({ value: 5, prevDeltaTick: 0 }),
       onClick: (st) => { st.value = (Number(st.value) || 0) + 1; },
-      evaluate: (inp, st) => ({ val: { __kind: 'num', value: Number(st.value) || 0 } })
+      evaluate: (inp, st) => {
+        if (inp.ctrl && typeof inp.ctrl === 'object' && inp.ctrl.__kind === 'num_ctrl') {
+          if (inp.ctrl.seq && inp.ctrl.seq !== st.prevDeltaTick) {
+            st.prevDeltaTick = inp.ctrl.seq;
+            st.value = (Number(st.value) || 0) + (inp.ctrl.delta || 0);
+          }
+        } else if (inp.ctrl && typeof inp.ctrl === 'object' && inp.ctrl.__kind === 'num') {
+          st.value = inp.ctrl.value;
+        }
+        return { val: { __kind: 'num', value: Number(st.value) || 0 } };
+      }
+    },
+    {
+      type: 'ctrl_pad',
+      name: '操作',
+      short: 'PAD',
+      category: 'input',
+      color: '#ef6c00',
+      width: 158,
+      height: 136,
+      inputs: [],
+      outputs: [
+        { id: 'up', label: '上' },
+        { id: 'down', label: '下' },
+        { id: 'left', label: '左' },
+        { id: 'right', label: '右' },
+        { id: 'num', label: '数値' }
+      ],
+      description: '上下左右ボタン付きの操作ブロック。画面操作ブロックへ接続でき、数値系ブロックへ「数値」ピンを繋ぐと上=+1・下=-1になる。',
+      initState: () => ({ up: false, down: false, left: false, right: false, value: 0, seq: 0, lastDelta: 0 }),
+      evaluate: (inp, st) => ({
+        up: st.up ? 1 : 0,
+        down: st.down ? 1 : 0,
+        left: st.left ? 1 : 0,
+        right: st.right ? 1 : 0,
+        num: { __kind: 'num', value: st.value, __delta: st.lastDelta, seq: st.seq }
+      })
     },
     {
       type: 'text_val',
@@ -970,6 +1006,61 @@
         }
         const v = st.savedPower || 0;
         return { o1: v, o2: v, o3: v, o4: v };
+      }
+    },
+    {
+      type: 'loop_block',
+      name: 'ループ',
+      short: 'LOOP',
+      category: 'routing',
+      color: '#00695c',
+      width: 146,
+      height: 86,
+      inputs: [
+        { id: 'pwr', label: '電源' },
+        { id: 'finish', label: 'フィニッシュ' }
+      ],
+      outputs: [
+        { id: 'start', label: 'スタート' }
+      ],
+      description: '電源につながれている限りループを実行。スタートピンにループしたい回路の先頭、フィニッシュピンに回路の終わりをつなぐ。',
+      initState: () => ({ running: false, phase: 'idle', waitTicks: 0, loops: 0, prevFinish: 0 }),
+      evaluate: (inp, st) => {
+        if (!inp.pwr) {
+          st.running = false;
+          st.phase = 'idle';
+          st.waitTicks = 0;
+          st.prevFinish = 0;
+          return { start: 0 };
+        }
+
+        st.running = true;
+        const fin = inp.finish ? 1 : 0;
+
+        if (st.phase === 'idle') {
+          st.phase = 'pulse';
+          st.loops += 1;
+          st.prevFinish = fin;
+          return { start: 1 };
+        }
+
+        if (st.phase === 'pulse') {
+          st.phase = 'wait';
+          st.waitTicks = 0;
+          st.prevFinish = fin;
+          return { start: 0 };
+        }
+
+        // wait: フィニッシュが1になった（または一定ティック経過で自動次周回）ら再びスタートパルス
+        st.waitTicks += 1;
+        const finishTriggered = (fin && !st.prevFinish) || (fin && st.waitTicks >= 4);
+        st.prevFinish = fin;
+        if (finishTriggered || st.waitTicks >= 12) {
+          st.phase = 'pulse';
+          st.loops += 1;
+          return { start: 1 };
+        }
+        return { start: 0 };
       }
     },
     {

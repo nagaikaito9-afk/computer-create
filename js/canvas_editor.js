@@ -62,6 +62,7 @@
       this.panCamStartY = 0;
 
       this.activeMomentaryBlock = null;
+      this.activePadControl = null; // { block, dir }
       this.animPhase = 0;
       this.imageCache = new Map();
 
@@ -256,6 +257,29 @@
         if (blk) {
           this.selectedBlockId = blk.id;
           this.selectedWireId = null;
+
+          // 操作ブロック(ctrl_pad)の十字ボタン判定
+          if (blk.type === 'ctrl_pad') {
+            const dir = this._hitTestCtrlPadButton(blk, w.x, w.y);
+            if (dir) {
+              blk.state[dir] = true;
+              if (dir === 'up') {
+                blk.state.value = (Number(blk.state.value) || 0) + 1;
+                blk.state.lastDelta = 1;
+                blk.state.seq = (blk.state.seq || 0) + 1;
+              } else if (dir === 'down') {
+                blk.state.value = (Number(blk.state.value) || 0) - 1;
+                blk.state.lastDelta = -1;
+                blk.state.seq = (blk.state.seq || 0) + 1;
+              }
+              this.activePadControl = { block: blk, dir };
+              if (typeof this.callbacks.onSelectionChange === 'function') {
+                this.callbacks.onSelectionChange(blk);
+              }
+              return;
+            }
+          }
+
           this.draggingBlock = blk;
           this.dragOffsetX = w.x - blk.x;
           this.dragOffsetY = w.y - blk.y;
@@ -333,6 +357,10 @@
         if (this.activeMomentaryBlock) {
           this.activeMomentaryBlock.state.pressed = false;
           this.activeMomentaryBlock = null;
+        }
+        if (this.activePadControl) {
+          this.activePadControl.block.state[this.activePadControl.dir] = false;
+          this.activePadControl = null;
         }
 
         if (this.wiringStart) {
@@ -686,6 +714,16 @@
         ctx.fillStyle = '#7dd3fc';
         ctx.font = '9px sans-serif';
         ctx.fillText('クリックで解除', cx + 2, cy + 12);
+      } else if (b.type === 'loop_block') {
+        ctx.fillStyle = b.state.running ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.running ? '🔄 LOOP中' : '⏹ 停止', cx + 8, cy - 8);
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(`#${b.state.loops || 0}`, cx + 8, cy + 10);
+      } else if (b.type === 'ctrl_pad') {
+        this._drawCtrlPad(ctx, b);
       } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
         ctx.fillStyle = '#e1bee7';
         ctx.font = 'bold 20px monospace';
@@ -953,20 +991,19 @@
           const line = txt.slice(idx * 10, (idx + 1) * 10);
           if (line) ctx.fillText(line, b.x + 58, b.y + 50 + idx * 20);
         }
-        if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
-          if (b.state.liveText !== null && b.state.liveText !== undefined) {
-            ctx.fillStyle = '#fde047';
-            ctx.font = 'bold 13px sans-serif';
-            ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
-          } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
-            ctx.fillStyle = '#ffd54f';
-            ctx.font = 'bold 16px monospace';
-            ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
-          }
-          ctx.fillStyle = '#4caf50';
-          ctx.font = '9px monospace';
-          ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
-        } else if (b.type === 'counter_dec') {
+        if (b.state.liveText !== null && b.state.liveText !== undefined) {
+          ctx.fillStyle = '#fde047';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillText(String(b.state.liveText).slice(0, 12), b.x + 58, b.y + 174);
+        } else if (b.state.liveNum !== null && b.state.liveNum !== undefined) {
+          ctx.fillStyle = '#ffd54f';
+          ctx.font = 'bold 16px monospace';
+          ctx.fillText(`NUM: ${b.state.liveNum}`, b.x + 58, b.y + 174);
+        }
+        ctx.fillStyle = '#4caf50';
+        ctx.font = '9px monospace';
+        ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
+      } else if (b.type === 'counter_dec') {
           ctx.fillStyle = '#0e141f';
           this._roundRect(ctx, cx - 18, cy - 16, 36, 32, 5);
           ctx.fill();
@@ -1013,7 +1050,58 @@
         }
       }
 
-      _drawScreenMonitor(ctx, b) {
+    _getCtrlPadRects(b) {
+      const bx = b.x + 12;
+      const by = b.y + 30;
+      const s = 26;
+      return {
+        up:    { x: bx + s,     y: by,          w: s, h: s, label: '▲' },
+        left:  { x: bx,         y: by + s,      w: s, h: s, label: '◀' },
+        right: { x: bx + s * 2, y: by + s,      w: s, h: s, label: '▶' },
+        down:  { x: bx + s,     y: by + s * 2,  w: s, h: s, label: '▼' }
+      };
+    }
+
+    _hitTestCtrlPadButton(b, wx, wy) {
+      const rects = this._getCtrlPadRects(b);
+      for (const dir of ['up', 'down', 'left', 'right']) {
+        const r = rects[dir];
+        if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+          return dir;
+        }
+      }
+      return null;
+    }
+
+    _drawCtrlPad(ctx, b) {
+      const rects = this._getCtrlPadRects(b);
+      for (const dir of ['up', 'down', 'left', 'right']) {
+        const r = rects[dir];
+        const pressed = !!b.state[dir];
+        ctx.fillStyle = pressed ? '#00e676' : '#263248';
+        this._roundRect(ctx, r.x, r.y, r.w, r.h, 5);
+        ctx.fill();
+        ctx.strokeStyle = pressed ? '#b9f6ca' : '#475569';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = pressed ? '#0b1220' : '#f8fafc';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(r.label, r.x + r.w / 2, r.y + r.h / 2 + 0.5);
+      }
+
+      // 中央に現在数値を小さく表示
+      const cx = b.x + 12 + 39;
+      const cy = b.y + 30 + 39;
+      ctx.fillStyle = '#ffd54f';
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(b.state.value ?? 0), cx, cy + 0.5);
+    }
+
+    _drawScreenMonitor(ctx, b) {
         const mx = b.x + 42;
         const my = b.y + 30;
         const mw = 172;
