@@ -63,13 +63,25 @@
     });
 
     ctxDuplicate.addEventListener('click', () => {
-      if (ctxTarget && ctxTarget.block) {
-        const copy = sim.duplicateBlock(ctxTarget.block.id);
-        if (copy) {
-          editor.selectedBlockId = copy.id;
-          showInspector(CC.BLOCK_MAP[copy.type], copy);
+      if (ctxTarget) {
+        if (Array.isArray(ctxTarget.blocks) && ctxTarget.blocks.length > 1) {
+          const ids = ctxTarget.blocks.map((b) => b.id);
+          const copies = sim.duplicateBlocks(ids);
+          editor.selectedBlockIds.clear();
+          copies.forEach((c) => editor.selectedBlockIds.add(c.id));
+          editor.selectedBlockId = null;
           updateStatusCounts();
-          showToast(`「${CC.BLOCK_MAP[copy.type].name}」を複製しました`);
+          showToast(`${copies.length}個のブロックをまとめて複製しました`);
+        } else if (ctxTarget.block) {
+          const copy = sim.duplicateBlock(ctxTarget.block.id);
+          if (copy) {
+            editor.selectedBlockIds.clear();
+            editor.selectedBlockIds.add(copy.id);
+            editor.selectedBlockId = copy.id;
+            showInspector(CC.BLOCK_MAP[copy.type], copy);
+            updateStatusCounts();
+            showToast(`「${CC.BLOCK_MAP[copy.type].name}」を複製しました`);
+          }
         }
       }
       hideContextMenu();
@@ -77,8 +89,17 @@
 
     ctxDelete.addEventListener('click', () => {
       if (ctxTarget) {
-        if (ctxTarget.block) {
+        if (Array.isArray(ctxTarget.blocks) && ctxTarget.blocks.length > 1) {
+          const count = ctxTarget.blocks.length;
+          ctxTarget.blocks.forEach((b) => sim.removeBlock(b.id));
+          editor.selectedBlockIds.clear();
+          editor.selectedBlockId = null;
+          inspectorControls.innerHTML = '';
+          updateStatusCounts();
+          showToast(`${count}個のブロックをまとめて削除しました`);
+        } else if (ctxTarget.block) {
           sim.removeBlock(ctxTarget.block.id);
+          editor.selectedBlockIds.delete(ctxTarget.block.id);
           if (editor.selectedBlockId === ctxTarget.block.id) editor.selectedBlockId = null;
           inspectorControls.innerHTML = '';
           updateStatusCounts();
@@ -134,19 +155,46 @@
       paletteDrag = null;
     }
 
-    window.addEventListener('mousemove', (e) => {
+    function startPaletteDrag(def, clientX, clientY) {
+      showInspector(def);
+      cleanupPaletteDrag();
+      const ghost = document.createElement('div');
+      ghost.textContent = def.name;
+      ghost.style.position = 'fixed';
+      ghost.style.zIndex = '300';
+      ghost.style.pointerEvents = 'none';
+      ghost.style.display = 'none';
+      ghost.style.padding = '6px 12px';
+      ghost.style.borderRadius = '7px';
+      ghost.style.fontSize = '0.82rem';
+      ghost.style.fontWeight = '700';
+      ghost.style.color = '#ffffff';
+      ghost.style.background = def.color;
+      ghost.style.boxShadow = '0 8px 20px rgba(0,0,0,0.45)';
+      ghost.style.opacity = '0.9';
+      document.body.appendChild(ghost);
+      paletteDrag = {
+        def: def,
+        ghostEl: ghost,
+        startX: clientX,
+        startY: clientY,
+        moved: false
+      };
+    }
+
+    function movePaletteDrag(clientX, clientY) {
       if (!paletteDrag) return;
-      if (!paletteDrag.moved && Math.hypot(e.clientX - paletteDrag.startX, e.clientY - paletteDrag.startY) > 4) {
+      if (!paletteDrag.moved && Math.hypot(clientX - paletteDrag.startX, clientY - paletteDrag.startY) > 4) {
         paletteDrag.moved = true;
         paletteDrag.ghostEl.style.display = 'block';
       }
       if (paletteDrag.moved) {
-        paletteDrag.ghostEl.style.left = `${e.clientX + 10}px`;
-        paletteDrag.ghostEl.style.top = `${e.clientY + 10}px`;
+        paletteDrag.ghostEl.style.left = `${clientX + 10}px`;
+        paletteDrag.ghostEl.style.top = `${clientY + 10}px`;
       }
-    });
+    }
 
-    window.addEventListener('mouseup', (e) => {
+    function endPaletteDrag(clientX, clientY) {
       if (!paletteDrag) return;
       const drag = paletteDrag;
       cleanupPaletteDrag();
@@ -154,24 +202,41 @@
 
       const rect = canvas.getBoundingClientRect();
       const insideCanvas =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom;
 
       if (insideCanvas) {
-        const w = editor.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+        const w = editor.screenToWorld(clientX - rect.left, clientY - rect.top);
         const x = Math.round((w.x - drag.def.width / 2) / 10) * 10;
         const y = Math.round((w.y - drag.def.height / 2) / 10) * 10;
         const added = sim.addBlock(drag.def.type, x, y);
         if (added) {
+          editor.selectedBlockIds.clear();
+          editor.selectedBlockIds.add(added.id);
           editor.selectedBlockId = added.id;
           showInspector(drag.def, added);
           updateStatusCounts();
           showToast(`「${drag.def.name}」を配置しました`);
         }
       }
+    }
+
+    window.addEventListener('mousemove', (e) => movePaletteDrag(e.clientX, e.clientY));
+    window.addEventListener('mouseup', (e) => endPaletteDrag(e.clientX, e.clientY));
+    window.addEventListener('touchmove', (e) => {
+      if (!paletteDrag || e.touches.length === 0) return;
+      e.preventDefault();
+      movePaletteDrag(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: false });
+    window.addEventListener('touchend', (e) => {
+      if (!paletteDrag) return;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (t) endPaletteDrag(t.clientX, t.clientY);
+      else cleanupPaletteDrag();
     });
+    window.addEventListener('touchcancel', cleanupPaletteDrag);
 
     function showToast(msg) {
       if (!msg) return;
@@ -213,16 +278,18 @@
         const def = CC.BLOCK_MAP[blk.type];
         showInspector(def, blk);
       },
-      onContextMenu: ({ clientX, clientY, block, wire }) => {
-        if (!block && !wire) {
+      onContextMenu: ({ clientX, clientY, blocks, block, wire }) => {
+        const isMulti = Array.isArray(blocks) && blocks.length > 1;
+        if (!isMulti && !block && !wire) {
           hideContextMenu();
           return;
         }
-        ctxTarget = { block, wire };
-        ctxDuplicate.style.display = block ? 'block' : 'none';
-        ctxDelete.textContent = block ? '🗑️ 削除' : '✂️ 電線を削除';
-        contextMenu.style.left = `${Math.min(window.innerWidth - 160, clientX)}px`;
-        contextMenu.style.top = `${Math.min(window.innerHeight - 90, clientY)}px`;
+        ctxTarget = { blocks, block, wire };
+        ctxDuplicate.style.display = (isMulti || block) ? 'block' : 'none';
+        ctxDuplicate.textContent = isMulti ? `📋 ${blocks.length}個を複製` : '📋 複製';
+        ctxDelete.textContent = isMulti ? `🗑️ ${blocks.length}個を削除` : (block ? '🗑️ 削除' : '✂️ 電線を削除');
+        contextMenu.style.left = `${Math.min(window.innerWidth - 175, clientX)}px`;
+        contextMenu.style.top = `${Math.min(window.innerHeight - 95, clientY)}px`;
         contextMenu.classList.remove('hidden');
       }
     });
@@ -445,31 +512,12 @@
           btn.addEventListener('mousedown', (e) => {
             if (e.button !== 0) return;
             e.preventDefault();
-            showInspector(def);
-            cleanupPaletteDrag();
-            const ghost = document.createElement('div');
-            ghost.textContent = def.name;
-            ghost.style.position = 'fixed';
-            ghost.style.zIndex = '300';
-            ghost.style.pointerEvents = 'none';
-            ghost.style.display = 'none';
-            ghost.style.padding = '6px 12px';
-            ghost.style.borderRadius = '7px';
-            ghost.style.fontSize = '0.82rem';
-            ghost.style.fontWeight = '700';
-            ghost.style.color = '#ffffff';
-            ghost.style.background = def.color;
-            ghost.style.boxShadow = '0 8px 20px rgba(0,0,0,0.45)';
-            ghost.style.opacity = '0.9';
-            document.body.appendChild(ghost);
-            paletteDrag = {
-              def: def,
-              ghostEl: ghost,
-              startX: e.clientX,
-              startY: e.clientY,
-              moved: false
-            };
+            startPaletteDrag(def, e.clientX, e.clientY);
           });
+          btn.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            startPaletteDrag(def, e.touches[0].clientX, e.touches[0].clientY);
+          }, { passive: true });
           grid.appendChild(btn);
         });
 

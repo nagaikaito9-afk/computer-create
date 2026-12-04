@@ -41,15 +41,23 @@
 
       // 選択・操作状態
       this.selectedBlockId = null;
+      this.selectedBlockIds = new Set();
       this.selectedWireId = null;
       this.hoverPin = null;
 
       this.draggingBlock = null;
+      this.dragGroupOffsets = null;
       this.dragOffsetX = 0;
       this.dragOffsetY = 0;
       this.dragStartScreenX = 0;
       this.dragStartScreenY = 0;
       this.dragMoved = false;
+
+      // 右クリック長押し範囲選択マーキー
+      this.rightDrag = null;
+      // タッチ操作状態（ピンチズーム＆長押しメニュー）
+      this.touchPinch = null;
+      this.longPressTimer = null;
 
       this.wiringStart = null; // { blockId, pinId, side: 'out' | 'in' }
       this.mouseWorldX = 0;
@@ -63,6 +71,7 @@
 
       this.activeMomentaryBlock = null;
       this.activePadControl = null; // { block, dir }
+      this.activeSlider = null;     // { targetBlock, trackLeft, trackWidth }
       this.animPhase = 0;
       this.imageCache = new Map();
       this.theme = 'dark'; // 'dark' | 'light' | 'cyber'
@@ -115,8 +124,9 @@
       };
     }
 
-    findPinAt(wx, wy) {
-      const hitR = 11 / Math.max(0.6, this.zoom);
+    findPinAt(wx, wy, isTouch) {
+      const baseR = isTouch ? 18 : 11;
+      const hitR = baseR / Math.max(0.6, this.zoom);
       for (let i = this.sim.blocks.length - 1; i >= 0; i--) {
         const b = this.sim.blocks[i];
         const def = global.ComputerCreate.BLOCK_MAP[b.type];
@@ -202,33 +212,253 @@
       };
     }
 
+    _handlePrimaryDown(sx, sy, isTouch) {
+      const w = this.screenToWorld(sx, sy);
+      this.mouseWorldX = w.x;
+      this.mouseWorldY = w.y;
+
+      // 1. ピン判定（電線配線開始）
+      const pin = this.findPinAt(w.x, w.y, isTouch);
+      if (pin) {
+        this.wiringStart = pin;
+        return;
+      }
+
+      // 2. ブロック判定
+      const blk = this.findBlockAt(w.x, w.y);
+      if (blk) {
+        if (!this.selectedBlockIds.has(blk.id)) {
+          this.selectedBlockIds.clear();
+          this.selectedBlockIds.add(blk.id);
+        }
+        this.selectedBlockId = blk.id;
+        this.selectedWireId = null;
+
+        // バー(slider_bar)のスライダー操作判定
+        if (blk.type === 'slider_bar') {
+          const track = this._getSliderTrack(blk);
+          if (w.x >= track.x - 6 && w.x <= track.x + track.w + 6 && w.y >= track.y - 12 && w.y <= track.y + track.h + 12) {
+            this.activeSlider = { targetBlock: blk, trackLeft: track.x, trackWidth: track.w };
+            this._updateSliderFromWorldX(w.x);
+            if (typeof this.callbacks.onSelectionChange === 'function') this.callbacks.onSelectionChange(blk);
+            return;
+          }
+        }
+
+        // 操作ブロック(ctrl_pad)の十字ボタン判定
+        if (blk.type === 'ctrl_pad') {
+          const dir = this._hitTestCtrlPadButton(blk, w.x, w.y);
+          if (dir) {
+            this._triggerCtrlPadDir(blk, dir);
+            if (typeof this.callbacks.onSelectionChange === 'function') this.callbacks.onSelectionChange(blk);
+            return;
+          }
+        }
+
+        // ブロック状態コピー(block_mirror)からの遠隔操作判定
+        if (blk.type === 'block_mirror' && blk.state.targetBlockId) {
+          const target = this.sim.getBlock(blk.state.targetBlockId);
+          if (target && w.y >= blk.y + 30) {
+            if (target.type === 'ctrl_pad') {
+              const mDir = this._hitTestMirrorPadButton(blk, w.x, w.y);
+              if (mDir) {
+                this._triggerCtrlPadDir(target, mDir);
+                if (typeof this.callbacks.onSelectionChange === 'function') this.callbacks.onSelectionChange(blk);
+                return;
+              }
+            } else if (target.type === 'slider_bar') {
+              const mTrack = this._getMirrorSliderTrack(blk);
+              if (w.x >= mTrack.x - 8 && w.x <= mTrack.x + mTrack.w + 8 && w.y >= mTrack.y - 14 && w.y <= mTrack.y + mTrack.h + 14) {
+                this.activeSlider = { targetBlock: target, trackLeft: mTrack.x, trackWidth: mTrack.w };
+                this._updateSliderFromWorldX(w.x);
+                if (typeof this.callbacks.onSelectionChange === 'function') this.callbacks.onSelectionChange(blk);
+                return;
+              }
+            } else {
+              const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
+              if (tDef && tDef.momentary) {
+                target.state.pressed = true;
+                this.activeMomentaryBlock = target;
+              }
+            }
+          }
+        }
+
+        this.draggingBlock = blk;
+        this.dragOffsetX = w.x - blk.x;
+        this.dragOffsetY = w.y - blk.y;
+        this.dragStartScreenX = sx;
+        this.dragStartScreenY = sy;
+        this.dragMoved = false;
+
+        // 複数選択時のグループオフセット記録
+        this.dragGroupOffsets = new Map();
+        this.selectedBlockIds.forEach((id) => {
+          const b = this.sim.getBlock(id);
+          if (b) this.dragGroupOffsets.set(id, { dx: b.x - blk.x, dy: b.y - blk.y });
+        });
+
+        // プッシュボタンは押下中ON
+        const def = global.ComputerCreate.BLOCK_MAP[blk.type];
+        if (def.momentary) {
+          blk.state.pressed = true;
+          this.activeMomentaryBlock = blk;
+        }
+        if (typeof this.callbacks.onSelectionChange === 'function') {
+          this.callbacks.onSelectionChange(blk);
+        }
+        return;
+      }
+
+      // 3. 電線選択判定
+      const wire = this.findWireAt(w.x, w.y);
+      if (wire) {
+        this.selectedWireId = wire.id;
+        this.selectedBlockId = null;
+        this.selectedBlockIds.clear();
+        if (typeof this.callbacks.onSelectionChange === 'function') {
+          this.callbacks.onSelectionChange(null);
+        }
+        return;
+      }
+
+      // 4. 空白ドラッグでパン
+      this.selectedBlockId = null;
+      this.selectedBlockIds.clear();
+      this.selectedWireId = null;
+      if (typeof this.callbacks.onSelectionChange === 'function') {
+        this.callbacks.onSelectionChange(null);
+      }
+      this.panning = true;
+      this.panStartX = sx;
+      this.panStartY = sy;
+      this.panCamStartX = this.camX;
+      this.panCamStartY = this.camY;
+    }
+
+    _triggerCtrlPadDir(padBlk, dir) {
+      padBlk.state[dir] = true;
+      if (dir === 'up') {
+        padBlk.state.value = (Number(padBlk.state.value) || 0) + 1;
+        padBlk.state.lastDelta = 1;
+        padBlk.state.seq = (padBlk.state.seq || 0) + 1;
+      } else if (dir === 'down') {
+        padBlk.state.value = (Number(padBlk.state.value) || 0) - 1;
+        padBlk.state.lastDelta = -1;
+        padBlk.state.seq = (padBlk.state.seq || 0) + 1;
+      }
+      this.activePadControl = { block: padBlk, dir };
+    }
+
+    _updateSliderFromWorldX(wx) {
+      if (!this.activeSlider) return;
+      const { targetBlock, trackLeft, trackWidth } = this.activeSlider;
+      const ratio = Math.max(0, Math.min(1, (wx - trackLeft) / Math.max(1, trackWidth)));
+      targetBlock.state.ratio = ratio;
+      targetBlock.state.value = Math.round(targetBlock.state.min + (targetBlock.state.max - targetBlock.state.min) * ratio);
+    }
+
+    _handlePrimaryMove(sx, sy, isTouch) {
+      const w = this.screenToWorld(sx, sy);
+      this.mouseWorldX = w.x;
+      this.mouseWorldY = w.y;
+
+      if (this.activeSlider) {
+        this._updateSliderFromWorldX(w.x);
+        return;
+      }
+
+      if (this.panning) {
+        this.camX = this.panCamStartX + (sx - this.panStartX);
+        this.camY = this.panCamStartY + (sy - this.panStartY);
+        return;
+      }
+
+      if (this.draggingBlock) {
+        if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 5) {
+          this.dragMoved = true;
+        }
+        if (this.dragMoved) {
+          const baseX = Math.round((w.x - this.dragOffsetX) / 10) * 10;
+          const baseY = Math.round((w.y - this.dragOffsetY) / 10) * 10;
+          if (this.dragGroupOffsets && this.dragGroupOffsets.size > 1) {
+            this.dragGroupOffsets.forEach((off, id) => {
+              const b = this.sim.getBlock(id);
+              if (b) {
+                b.x = baseX + off.dx;
+                b.y = baseY + off.dy;
+              }
+            });
+          } else {
+            this.draggingBlock.x = baseX;
+            this.draggingBlock.y = baseY;
+          }
+        }
+        return;
+      }
+
+      this.hoverPin = this.findPinAt(w.x, w.y, isTouch);
+    }
+
+    _handlePrimaryUp(isTouch) {
+      if (this.activeSlider) {
+        this.activeSlider = null;
+        this._notifyChange();
+      }
+      if (this.activeMomentaryBlock) {
+        this.activeMomentaryBlock.state.pressed = false;
+        this.activeMomentaryBlock = null;
+      }
+      if (this.activePadControl) {
+        this.activePadControl.block.state[this.activePadControl.dir] = false;
+        this.activePadControl = null;
+      }
+
+      if (this.wiringStart) {
+        const endPin = this.findPinAt(this.mouseWorldX, this.mouseWorldY, isTouch);
+        if (endPin && endPin.side !== this.wiringStart.side && endPin.blockId !== this.wiringStart.blockId) {
+          const outPin = this.wiringStart.side === 'out' ? this.wiringStart : endPin;
+          const inPin = this.wiringStart.side === 'in' ? this.wiringStart : endPin;
+          const added = this.sim.addWire(outPin.blockId, outPin.pinId, inPin.blockId, inPin.pinId);
+          if (added) {
+            this._notifyChange('電線を接続しました');
+          } else if (this.sim.lastWireError) {
+            this._notifyChange('⚠️ ' + this.sim.lastWireError);
+          }
+        }
+        this.wiringStart = null;
+      }
+
+      if (this.draggingBlock) {
+        if (!this.dragMoved) {
+          const blk = this.draggingBlock;
+          const def = global.ComputerCreate.BLOCK_MAP[blk.type];
+          if (blk.type === 'block_mirror' && blk.state.targetBlockId) {
+            // コピー元ブロックのクリック操作を遠隔実行
+            const target = this.sim.getBlock(blk.state.targetBlockId);
+            const tDef = target ? global.ComputerCreate.BLOCK_MAP[target.type] : null;
+            if (tDef && tDef.onClick) {
+              tDef.onClick(target.state);
+              this._notifyChange();
+            }
+          } else if (def.onClick) {
+            def.onClick(blk.state);
+            this._notifyChange();
+          }
+        } else {
+          this._notifyChange();
+        }
+        this.draggingBlock = null;
+        this.dragGroupOffsets = null;
+      }
+
+      this.panning = false;
+    }
+
     _bindEvents() {
+      // ブラウザ標準右クリックメニューを抑止（mouseup側で単体メニューor範囲選択メニューを表示）
       this.canvas.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const w = this.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
-
-        const blk = this.findBlockAt(w.x, w.y);
-        const wire = blk ? null : this.findWireAt(w.x, w.y);
-        if (blk) {
-          this.selectedBlockId = blk.id;
-          this.selectedWireId = null;
-          if (typeof this.callbacks.onSelectionChange === 'function') {
-            this.callbacks.onSelectionChange(blk);
-          }
-        } else if (wire) {
-          this.selectedWireId = wire.id;
-          this.selectedBlockId = null;
-        }
-
-        if (typeof this.callbacks.onContextMenu === 'function') {
-          this.callbacks.onContextMenu({
-            clientX: e.clientX,
-            clientY: e.clientY,
-            block: blk,
-            wire: wire
-          });
-        }
       });
 
       this.canvas.addEventListener('mousedown', (e) => {
@@ -236,8 +466,20 @@
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
         const w = this.screenToWorld(sx, sy);
-        this.mouseWorldX = w.x;
-        this.mouseWorldY = w.y;
+
+        // 右クリック長押しドラッグで範囲選択開始
+        if (e.button === 2) {
+          this.rightDrag = {
+            startWX: w.x,
+            startWY: w.y,
+            curWX: w.x,
+            curWY: w.y,
+            startSX: sx,
+            startSY: sy,
+            moved: false
+          };
+          return;
+        }
 
         // 中クリックでパン
         if (e.button === 1) {
@@ -250,155 +492,193 @@
         }
         if (e.button !== 0) return;
 
-        // 1. ピン判定（電線配線開始）
-        const pin = this.findPinAt(w.x, w.y);
-        if (pin) {
-          this.wiringStart = pin;
-          return;
-        }
-
-        // 2. ブロック判定
-        const blk = this.findBlockAt(w.x, w.y);
-        if (blk) {
-          this.selectedBlockId = blk.id;
-          this.selectedWireId = null;
-
-          // 操作ブロック(ctrl_pad)の十字ボタン判定
-          if (blk.type === 'ctrl_pad') {
-            const dir = this._hitTestCtrlPadButton(blk, w.x, w.y);
-            if (dir) {
-              blk.state[dir] = true;
-              if (dir === 'up') {
-                blk.state.value = (Number(blk.state.value) || 0) + 1;
-                blk.state.lastDelta = 1;
-                blk.state.seq = (blk.state.seq || 0) + 1;
-              } else if (dir === 'down') {
-                blk.state.value = (Number(blk.state.value) || 0) - 1;
-                blk.state.lastDelta = -1;
-                blk.state.seq = (blk.state.seq || 0) + 1;
-              }
-              this.activePadControl = { block: blk, dir };
-              if (typeof this.callbacks.onSelectionChange === 'function') {
-                this.callbacks.onSelectionChange(blk);
-              }
-              return;
-            }
-          }
-
-          this.draggingBlock = blk;
-          this.dragOffsetX = w.x - blk.x;
-          this.dragOffsetY = w.y - blk.y;
-          this.dragStartScreenX = sx;
-          this.dragStartScreenY = sy;
-          this.dragMoved = false;
-
-          // プッシュボタンは押下中ON
-          const def = global.ComputerCreate.BLOCK_MAP[blk.type];
-          if (def.momentary) {
-            blk.state.pressed = true;
-            this.activeMomentaryBlock = blk;
-          }
-          if (typeof this.callbacks.onSelectionChange === 'function') {
-            this.callbacks.onSelectionChange(blk);
-          }
-          return;
-        }
-
-        // 3. 電線選択判定
-        const wire = this.findWireAt(w.x, w.y);
-        if (wire) {
-          this.selectedWireId = wire.id;
-          this.selectedBlockId = null;
-          if (typeof this.callbacks.onSelectionChange === 'function') {
-            this.callbacks.onSelectionChange(null);
-          }
-          return;
-        }
-
-        // 4. 空白ドラッグでパン
-        this.selectedBlockId = null;
-        this.selectedWireId = null;
-        if (typeof this.callbacks.onSelectionChange === 'function') {
-          this.callbacks.onSelectionChange(null);
-        }
-        this.panning = true;
-        this.panStartX = sx;
-        this.panStartY = sy;
-        this.panCamStartX = this.camX;
-        this.panCamStartY = this.camY;
+        this._handlePrimaryDown(sx, sy, false);
       });
 
       window.addEventListener('mousemove', (e) => {
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
-        const w = this.screenToWorld(sx, sy);
-        this.mouseWorldX = w.x;
-        this.mouseWorldY = w.y;
 
-        if (this.panning) {
-          this.camX = this.panCamStartX + (sx - this.panStartX);
-          this.camY = this.panCamStartY + (sy - this.panStartY);
-          return;
-        }
-
-        if (this.draggingBlock) {
-          if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 4) {
-            this.dragMoved = true;
-          }
-          if (this.dragMoved) {
-            const rawX = w.x - this.dragOffsetX;
-            const rawY = w.y - this.dragOffsetY;
-            this.draggingBlock.x = Math.round(rawX / 10) * 10;
-            this.draggingBlock.y = Math.round(rawY / 10) * 10;
+        if (this.rightDrag) {
+          const w = this.screenToWorld(sx, sy);
+          this.rightDrag.curWX = w.x;
+          this.rightDrag.curWY = w.y;
+          if (Math.hypot(sx - this.rightDrag.startSX, sy - this.rightDrag.startSY) > 6) {
+            this.rightDrag.moved = true;
           }
           return;
         }
 
-        this.hoverPin = this.findPinAt(w.x, w.y);
+        this._handlePrimaryMove(sx, sy, false);
       });
 
-      window.addEventListener('mouseup', () => {
-        if (this.activeMomentaryBlock) {
-          this.activeMomentaryBlock.state.pressed = false;
-          this.activeMomentaryBlock = null;
-        }
-        if (this.activePadControl) {
-          this.activePadControl.block.state[this.activePadControl.dir] = false;
-          this.activePadControl = null;
-        }
+      window.addEventListener('mouseup', (e) => {
+        if (this.rightDrag && e.button === 2) {
+          const rd = this.rightDrag;
+          this.rightDrag = null;
 
-        if (this.wiringStart) {
-          const endPin = this.findPinAt(this.mouseWorldX, this.mouseWorldY);
-          if (endPin && endPin.side !== this.wiringStart.side && endPin.blockId !== this.wiringStart.blockId) {
-            const outPin = this.wiringStart.side === 'out' ? this.wiringStart : endPin;
-            const inPin = this.wiringStart.side === 'in' ? this.wiringStart : endPin;
-            const added = this.sim.addWire(outPin.blockId, outPin.pinId, inPin.blockId, inPin.pinId);
-            if (added) {
-              this._notifyChange('電線を接続しました');
-            } else if (this.sim.lastWireError) {
-              this._notifyChange('⚠️ ' + this.sim.lastWireError);
-            }
-          }
-          this.wiringStart = null;
-        }
-
-        if (this.draggingBlock) {
-          if (!this.dragMoved) {
-            // ドラッグしていなければブロッククリック動作（スイッチ切替等）
-            const def = global.ComputerCreate.BLOCK_MAP[this.draggingBlock.type];
-            if (def.onClick) {
-              def.onClick(this.draggingBlock.state);
-              this._notifyChange();
+          if (rd.moved) {
+            // 範囲選択されたブロックをすべて選択してメニュー表示
+            const minX = Math.min(rd.startWX, rd.curWX);
+            const maxX = Math.max(rd.startWX, rd.curWX);
+            const minY = Math.min(rd.startWY, rd.curWY);
+            const maxY = Math.max(rd.startWY, rd.curWY);
+            this.selectedBlockIds.clear();
+            const hits = [];
+            this.sim.blocks.forEach((b) => {
+              const def = global.ComputerCreate.BLOCK_MAP[b.type];
+              if (b.x + def.width >= minX && b.x <= maxX && b.y + def.height >= minY && b.y <= maxY) {
+                this.selectedBlockIds.add(b.id);
+                hits.push(b);
+              }
+            });
+            this.selectedBlockId = hits.length === 1 ? hits[0].id : null;
+            this.selectedWireId = null;
+            if (hits.length > 0 && typeof this.callbacks.onContextMenu === 'function') {
+              this.callbacks.onContextMenu({
+                clientX: e.clientX,
+                clientY: e.clientY,
+                blocks: hits,
+                block: hits.length === 1 ? hits[0] : null,
+                wire: null
+              });
             }
           } else {
-            this._notifyChange();
+            // 通常の単体右クリックメニュー
+            const blk = this.findBlockAt(rd.startWX, rd.startWY);
+            const wire = blk ? null : this.findWireAt(rd.startWX, rd.startWY);
+            if (blk) {
+              if (!this.selectedBlockIds.has(blk.id)) {
+                this.selectedBlockIds.clear();
+                this.selectedBlockIds.add(blk.id);
+              }
+              this.selectedBlockId = blk.id;
+              this.selectedWireId = null;
+              if (typeof this.callbacks.onSelectionChange === 'function') {
+                this.callbacks.onSelectionChange(blk);
+              }
+            } else if (wire) {
+              this.selectedWireId = wire.id;
+              this.selectedBlockId = null;
+              this.selectedBlockIds.clear();
+            }
+            const multiBlocks = blk && this.selectedBlockIds.size > 1
+              ? Array.from(this.selectedBlockIds).map((id) => this.sim.getBlock(id)).filter(Boolean)
+              : null;
+            if (typeof this.callbacks.onContextMenu === 'function') {
+              this.callbacks.onContextMenu({
+                clientX: e.clientX,
+                clientY: e.clientY,
+                blocks: multiBlocks,
+                block: blk,
+                wire: wire
+              });
+            }
           }
-          this.draggingBlock = null;
+          return;
         }
 
-        this.panning = false;
+        this._handlePrimaryUp(false);
       });
+
+      // iPad・スマホ完全タッチ操作（1本指移動/配線/長押しメニュー、2本指ピンチズーム＆パン）
+      const clearLongPress = () => {
+        if (this.longPressTimer) {
+          clearTimeout(this.longPressTimer);
+          this.longPressTimer = null;
+        }
+      };
+
+      this.canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        clearLongPress();
+        const rect = this.canvas.getBoundingClientRect();
+
+        if (e.touches.length === 2) {
+          this.draggingBlock = null;
+          this.wiringStart = null;
+          this.panning = false;
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+          const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+          this.touchPinch = {
+            dist: Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY),
+            startZoom: this.zoom,
+            worldMid: this.screenToWorld(midX, midY)
+          };
+          return;
+        }
+
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          const sx = t.clientX - rect.left;
+          const sy = t.clientY - rect.top;
+          const startClientX = t.clientX;
+          const startClientY = t.clientY;
+
+          this._handlePrimaryDown(sx, sy, true);
+
+          // 長押し（520ms）でコンテキストメニュー表示
+          this.longPressTimer = setTimeout(() => {
+            if (this.dragMoved || this.wiringStart || this.activeSlider) return;
+            const w = this.screenToWorld(sx, sy);
+            const blk = this.findBlockAt(w.x, w.y);
+            const wire = blk ? null : this.findWireAt(w.x, w.y);
+            if ((blk || wire) && typeof this.callbacks.onContextMenu === 'function') {
+              this.draggingBlock = null;
+              this.panning = false;
+              this.callbacks.onContextMenu({
+                clientX: startClientX,
+                clientY: startClientY,
+                blocks: null,
+                block: blk,
+                wire: wire
+              });
+            }
+          }, 520);
+        }
+      }, { passive: false });
+
+      this.canvas.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        const rect = this.canvas.getBoundingClientRect();
+
+        if (e.touches.length === 2 && this.touchPinch) {
+          clearLongPress();
+          const t0 = e.touches[0];
+          const t1 = e.touches[1];
+          const newDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+          const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+          const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+          const scale = newDist / Math.max(10, this.touchPinch.dist);
+          this.zoom = Math.max(0.4, Math.min(2.2, this.touchPinch.startZoom * scale));
+          this.camX = midX - this.touchPinch.worldMid.x * this.zoom;
+          this.camY = midY - this.touchPinch.worldMid.y * this.zoom;
+          return;
+        }
+
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          const sx = t.clientX - rect.left;
+          const sy = t.clientY - rect.top;
+          if (Math.hypot(sx - this.dragStartScreenX, sy - this.dragStartScreenY) > 8) {
+            clearLongPress();
+          }
+          this._handlePrimaryMove(sx, sy, true);
+        }
+      }, { passive: false });
+
+      const onTouchEnd = (e) => {
+        clearLongPress();
+        if (e.touches.length < 2) this.touchPinch = null;
+        if (e.touches.length === 0) {
+          this._handlePrimaryUp(true);
+        }
+      };
+      this.canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+      this.canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
 
       this.canvas.addEventListener('wheel', (e) => {
         e.preventDefault();
@@ -417,10 +697,12 @@
       window.addEventListener('keydown', (e) => {
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
-          if (this.selectedBlockId) {
-            this.sim.removeBlock(this.selectedBlockId);
+          if (this.selectedBlockIds.size > 0) {
+            const count = this.selectedBlockIds.size;
+            this.selectedBlockIds.forEach((id) => this.sim.removeBlock(id));
+            this.selectedBlockIds.clear();
             this.selectedBlockId = null;
-            this._notifyChange('ブロックを削除しました');
+            this._notifyChange(count > 1 ? `${count}個のブロックを削除しました` : 'ブロックを削除しました');
           } else if (this.selectedWireId) {
             this.sim.removeWire(this.selectedWireId);
             this.selectedWireId = null;
@@ -480,6 +762,22 @@
       // ブロック描画
       for (let i = 0; i < this.sim.blocks.length; i++) {
         this._drawBlock(ctx, this.sim.blocks[i]);
+      }
+
+      // 右クリック長押し範囲選択ボックス描画
+      if (this.rightDrag && this.rightDrag.moved) {
+        const rx = Math.min(this.rightDrag.startWX, this.rightDrag.curWX);
+        const ry = Math.min(this.rightDrag.startWY, this.rightDrag.curWY);
+        const rw = Math.abs(this.rightDrag.curWX - this.rightDrag.startWX);
+        const rh = Math.abs(this.rightDrag.curWY - this.rightDrag.startWY);
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2 / this.zoom;
+        ctx.setLineDash([6 / this.zoom, 4 / this.zoom]);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.restore();
       }
 
       ctx.restore();
@@ -544,7 +842,7 @@
 
     _drawBlock(ctx, b) {
       const def = global.ComputerCreate.BLOCK_MAP[b.type];
-      const isSelected = b.id === this.selectedBlockId;
+      const isSelected = b.id === this.selectedBlockId || this.selectedBlockIds.has(b.id);
 
       // 本体カード
       ctx.save();
@@ -819,6 +1117,10 @@
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`"${String(b.state.text ?? '0').slice(0, 8)}"`, cx + 2, cy + 1);
+      } else if (b.type === 'slider_bar') {
+        this._drawSliderBar(ctx, b, this._getSliderTrack(b));
+      } else if (b.type === 'block_mirror') {
+        this._drawBlockMirror(ctx, b);
       } else if (b.type === 'ctrl_pad') {
         this._drawCtrlPad(ctx, b);
       } else if (b.type === 'math_add' || b.type === 'math_sub' || b.type === 'math_mul' || b.type === 'math_div' || b.type === 'math_mod') {
@@ -1146,6 +1448,189 @@
           ctx.fillText(def.short, cx, cy + 1);
         }
       }
+
+    _getSliderTrack(b) {
+      return { x: b.x + 42, y: b.y + 52, w: 112, h: 10 };
+    }
+
+    _getMirrorSliderTrack(mirrorBlk) {
+      return { x: mirrorBlk.x + 48, y: mirrorBlk.y + 116, w: 128, h: 12 };
+    }
+
+    _drawSliderBar(ctx, b, track) {
+      const ratio = Math.max(0, Math.min(1, Number(b.state.ratio) || 0));
+      ctx.fillStyle = '#ffd54f';
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${b.state.value ?? 0} (${b.state.min ?? 0}〜${b.state.max ?? 100})`, track.x + track.w / 2, track.y - 12);
+
+      // トラック
+      ctx.fillStyle = '#0f172a';
+      this._roundRect(ctx, track.x, track.y, track.w, track.h, 5);
+      ctx.fill();
+      // 進捗バー
+      ctx.fillStyle = '#f59e0b';
+      this._roundRect(ctx, track.x, track.y, Math.max(8, track.w * ratio), track.h, 5);
+      ctx.fill();
+      // つまみ
+      const kx = track.x + track.w * ratio;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(kx, track.y + track.h / 2, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    _getMirrorPadRects(mirrorBlk) {
+      const bx = mirrorBlk.x + 68;
+      const by = mirrorBlk.y + 62;
+      const s = 30;
+      return {
+        up:    { x: bx + s,     y: by,          w: s, h: s, label: '▲' },
+        left:  { x: bx,         y: by + s,      w: s, h: s, label: '◀' },
+        right: { x: bx + s * 2, y: by + s,      w: s, h: s, label: '▶' },
+        down:  { x: bx + s,     y: by + s * 2,  w: s, h: s, label: '▼' }
+      };
+    }
+
+    _hitTestMirrorPadButton(mirrorBlk, wx, wy) {
+      const rects = this._getMirrorPadRects(mirrorBlk);
+      for (const dir of ['up', 'down', 'left', 'right']) {
+        const r = rects[dir];
+        if (wx >= r.x && wx <= r.x + r.w && wy >= r.y && wy <= r.y + r.h) {
+          return dir;
+        }
+      }
+      return null;
+    }
+
+    _drawBlockMirror(ctx, b) {
+      const mx = b.x + 42;
+      const my = b.y + 30;
+      const mw = 140;
+      const mh = 172;
+      const target = b.state.targetBlockId ? this.sim.getBlock(b.state.targetBlockId) : null;
+
+      if (!target) {
+        ctx.fillStyle = '#09111b';
+        this._roundRect(ctx, mx, my, mw, mh, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('対象ブロック未接続', mx + mw / 2, my + mh / 2 - 8);
+        ctx.font = '9px sans-serif';
+        ctx.fillText('入力または出力ピンに接続', mx + mw / 2, my + mh / 2 + 10);
+        return;
+      }
+
+      // 画面ブロックのコピー表示
+      if (target.type === 'scr_display') {
+        const fakeScreen = { x: b.x, y: b.y, state: target.state };
+        this._drawScreenMonitor(ctx, fakeScreen);
+        return;
+      }
+
+      // 枠＆対象名バー
+      ctx.fillStyle = '#0d1522';
+      this._roundRect(ctx, mx, my, mw, mh, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#14b8a6';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
+      ctx.fillStyle = '#2dd4bf';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🔗 ${tDef ? tDef.name : target.type}`, mx + mw / 2, my + 14);
+
+      const cx = mx + mw / 2;
+      const cy = my + mh / 2 + 6;
+
+      if (target.type === 'ctrl_pad') {
+        const rects = this._getMirrorPadRects(b);
+        for (const dir of ['up', 'down', 'left', 'right']) {
+          const r = rects[dir];
+          const pressed = !!target.state[dir];
+          ctx.fillStyle = pressed ? '#00e676' : '#263248';
+          this._roundRect(ctx, r.x, r.y, r.w, r.h, 5);
+          ctx.fill();
+          ctx.strokeStyle = pressed ? '#b9f6ca' : '#475569';
+          ctx.stroke();
+          ctx.fillStyle = pressed ? '#0b1220' : '#f8fafc';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(r.label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+        }
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(`VAL: ${target.state.value ?? 0}`, cx, my + mh - 12);
+      } else if (target.type === 'slider_bar') {
+        this._drawSliderBar(ctx, target, this._getMirrorSliderTrack(b));
+      } else if (target.type === 'switch') {
+        ctx.fillStyle = target.state.on ? '#00e676' : '#37474f';
+        this._roundRect(ctx, cx - 32, cy - 14, 64, 28, 14);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(target.state.on ? cx + 16 : cx - 16, cy, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#cbd5e1';
+        ctx.font = '10px sans-serif';
+        ctx.fillText('タップで切替', cx, cy + 32);
+      } else if (target.type === 'button') {
+        ctx.fillStyle = target.state.pressed ? '#ff7043' : '#475569';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(target.state.pressed ? 'ON' : 'PUSH', cx, cy + 1);
+      } else if (target.type === 'led') {
+        ctx.fillStyle = target.state.on ? '#00e676' : '#263238';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.stroke();
+      } else if (target.type === 'seg7') {
+        this._drawSevenSegment(ctx, cx - 26, cy - 34, 52, 68, target.state.value || 0);
+      } else if (target.type === 'text_screen') {
+        ctx.fillStyle = '#69f0ae';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'left';
+        const txt = String(target.state.text || target.state.liveStatus || '(空)').slice(0, 50);
+        for (let i = 0; i < 5; i++) {
+          const line = txt.slice(i * 10, (i + 1) * 10);
+          if (line) ctx.fillText(line, mx + 10, my + 40 + i * 20);
+        }
+      } else if (target.type === 'bin_to_char') {
+        ctx.fillStyle = '#69f0ae';
+        ctx.font = 'bold 48px monospace';
+        ctx.fillText(target.state.char || '·', cx, cy);
+      } else if (target.type === 'number_val' || target.type === 'counter_dec' || target.type === 'counter_bin') {
+        const val = target.state.value !== undefined ? target.state.value : (target.state.count ?? 0);
+        ctx.fillStyle = '#ffd54f';
+        ctx.font = 'bold 28px monospace';
+        ctx.fillText(String(val), cx, cy);
+      } else {
+        const firstOutKey = tDef && tDef.outputs[0] ? tDef.outputs[0].id : null;
+        const val = firstOutKey ? target.outputValues[firstOutKey] : 0;
+        const label =
+          val && typeof val === 'object' && val.__kind === 'num' ? `NUM: ${val.value}` :
+          val && typeof val === 'object' && val.__kind === 'text' ? `"${String(val.text).slice(0, 10)}"` :
+          val && typeof val === 'object' && val.__kind === 'color' ? val.color :
+          (val ? 'ON (1)' : 'OFF (0)');
+        ctx.fillStyle = val ? '#69f0ae' : '#94a3b8';
+        ctx.font = 'bold 14px monospace';
+        ctx.fillText(label, cx, cy);
+      }
+    }
 
     _getCtrlPadRects(b) {
       const bx = b.x + 12;

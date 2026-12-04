@@ -145,10 +145,47 @@
       return copy;
     }
 
+    duplicateBlocks(ids) {
+      if (!Array.isArray(ids) || ids.length === 0) return [];
+      const idSet = new Set(ids);
+      const idMap = new Map();
+      const created = [];
+
+      ids.forEach((id) => {
+        const orig = this.getBlock(id);
+        if (!orig) return;
+        const copy = this.addBlock(orig.type, orig.x + 40, orig.y + 40);
+        if (copy && orig.state) {
+          copy.state = JSON.parse(JSON.stringify(orig.state));
+        }
+        if (copy) {
+          idMap.set(orig.id, copy.id);
+          created.push(copy);
+        }
+      });
+
+      // 選択範囲内のブロック同士をつなぐ電線も複製
+      const wiresToClone = this.wires.filter((w) => idSet.has(w.fromBlockId) && idSet.has(w.toBlockId));
+      wiresToClone.forEach((w) => {
+        const newFrom = idMap.get(w.fromBlockId);
+        const newTo = idMap.get(w.toBlockId);
+        if (newFrom && newTo) {
+          this.addWire(newFrom, w.fromPin, newTo, w.toPin);
+        }
+      });
+
+      return created;
+    }
+
     validateWireConnection(fromB, fromPin, toB, toPin) {
       const passThrough = ['buffer', 'blocker', 'var_ref', 'selector_val', 'branch_if', 'net_recv'];
       const ft = fromB.type;
       const tt = toB.type;
+
+      // ブロック状態コピーはどのブロックの入力・出力ピンとも自由にリンク可能
+      if (ft === 'block_mirror' || tt === 'block_mirror') {
+        return { ok: true };
+      }
 
       // テキスト画面の「入力(num)」ピンはどんな出力ピンでも接続可能
       if (tt === 'text_screen' && toPin === 'num') {
@@ -295,6 +332,10 @@
         const w = this.wires.find((wire) => wire.toBlockId === toBlockId && wire.toPin === toPin);
         return w ? blockMap[w.fromBlockId] || null : null;
       };
+      const getTargetBlock = (fromBlockId, fromPin) => {
+        const w = this.wires.find((wire) => wire.fromBlockId === fromBlockId && wire.fromPin === fromPin);
+        return w ? blockMap[w.toBlockId] || null : null;
+      };
 
       const nextOutputs = new Map();
       for (let i = 0; i < this.blocks.length; i++) {
@@ -305,6 +346,7 @@
           blockId: b.id,
           sim: this,
           getSourceBlock: getSourceBlock,
+          getTargetBlock: getTargetBlock,
           playBeep: () => this.playBeep()
         };
         const res = def.evaluate(b.inputValues, b.state, ctx) || {};

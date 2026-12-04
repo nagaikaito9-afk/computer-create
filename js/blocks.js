@@ -137,6 +137,32 @@
       }
     },
     {
+      type: 'slider_bar',
+      name: 'バー',
+      short: 'BAR',
+      category: 'input',
+      color: '#f57c00',
+      width: 186,
+      height: 86,
+      inputs: [
+        { id: 'minNum', label: '下限' },
+        { id: 'maxNum', label: '上限' }
+      ],
+      outputs: [{ id: 'val', label: '値' }],
+      description: '下限と上限を数値ブロックで設定し、ブロック上のバーをドラッグ/タッチで動かして数値を出力する。',
+      initState: () => ({ min: 0, max: 100, ratio: 0.5, value: 50 }),
+      evaluate: (inp, st) => {
+        const mn = (inp.minNum && typeof inp.minNum === 'object' && inp.minNum.__kind === 'num') ? Number(inp.minNum.value) : 0;
+        const mx = (inp.maxNum && typeof inp.maxNum === 'object' && inp.maxNum.__kind === 'num') ? Number(inp.maxNum.value) : 100;
+        st.min = Math.min(mn, mx);
+        st.max = Math.max(mn, mx);
+        const r = Math.max(0, Math.min(1, Number(st.ratio) || 0));
+        st.ratio = r;
+        st.value = Math.round(st.min + (st.max - st.min) * r);
+        return { val: { __kind: 'num', value: st.value } };
+      }
+    },
+    {
       type: 'ctrl_pad',
       name: '操作',
       short: 'PAD',
@@ -1457,6 +1483,39 @@
           : (inp.num ? 1 : 0);
         st.text = String(val);
         return { txt: { __kind: 'text', text: st.text } };
+      }
+    },
+    {
+      type: 'block_mirror',
+      name: 'ブロック状態コピー',
+      short: 'COPY',
+      category: 'output',
+      color: '#00897b',
+      width: 224,
+      height: 214,
+      inputs: [{ id: 'linkIn', label: '対象IN' }],
+      outputs: [{ id: 'linkOut', label: '対象OUT' }],
+      description: '対象ブロックの入力または出力ピンに繋ぎ、そのブロックの状態をコピー表示＆遠隔操作できる（裏回路を隠すのに便利）。',
+      initState: () => ({ targetBlockId: null, targetType: null, targetName: '未接続' }),
+      evaluate: (inp, st, ctx) => {
+        let target = null;
+        if (ctx && ctx.getSourceBlock) {
+          target = ctx.getSourceBlock(ctx.blockId, 'linkIn');
+        }
+        if (!target && ctx && ctx.getTargetBlock) {
+          target = ctx.getTargetBlock(ctx.blockId, 'linkOut');
+        }
+        if (target && target.id !== ctx.blockId) {
+          const tDef = global.ComputerCreate.BLOCK_MAP[target.type];
+          st.targetBlockId = target.id;
+          st.targetType = target.type;
+          st.targetName = tDef ? tDef.name : target.type;
+        } else {
+          st.targetBlockId = null;
+          st.targetType = null;
+          st.targetName = '未接続';
+        }
+        return { linkOut: 0 };
       }
     },
     {
