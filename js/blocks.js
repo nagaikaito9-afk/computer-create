@@ -19,6 +19,327 @@
     { id: 'online',   name: '🌐 オンライン',         color: '#38bdf8' }
   ];
 
+  // 安全な1行Pythonインタープリタ（eval不使用・トークナイザー＋再帰下降パーサー）
+  function pyFormatValue(val) {
+    if (val === null || val === undefined) return 'None';
+    if (val === true) return 'True';
+    if (val === false) return 'False';
+    if (Array.isArray(val)) {
+      return '[' + val.map((v) => (typeof v === 'string' ? `'${v}'` : pyFormatValue(v))).join(', ') + ']';
+    }
+    if (typeof val === 'number') {
+      if (!Number.isFinite(val)) return String(val);
+      return String(Math.round(val * 1e10) / 1e10);
+    }
+    return String(val);
+  }
+
+  function runSafePythonLine(rawCode) {
+    const line = String(rawCode || '').split(/\r?\n/)[0].trim();
+    if (!line || line.startsWith('#')) return { ok: true, output: '' };
+
+    // 1. トークナイズ
+    const tokens = [];
+    let i = 0;
+    const len = line.length;
+    while (i < len) {
+      const ch = line[i];
+      if (ch === ' ' || ch === '\t') { i++; continue; }
+      if (ch === '#') break; // 行末コメント
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        i++;
+        let str = '';
+        let closed = false;
+        while (i < len) {
+          if (line[i] === '\\' && i + 1 < len) {
+            const nxt = line[i + 1];
+            str += nxt === 'n' ? '\n' : nxt === 't' ? '\t' : nxt;
+            i += 2;
+          } else if (line[i] === quote) {
+            closed = true;
+            i++;
+            break;
+          } else {
+            str += line[i++];
+          }
+        }
+        if (!closed) return { ok: false, output: 'SyntaxError: 文字列未閉じ' };
+        tokens.push({ t: 'str', v: str });
+        continue;
+      }
+      if ((ch >= '0' && ch <= '9') || (ch === '.' && i + 1 < len && line[i + 1] >= '0' && line[i + 1] <= '9')) {
+        let start = i;
+        let dot = false;
+        while (i < len && ((line[i] >= '0' && line[i] <= '9') || (!dot && line[i] === '.'))) {
+          if (line[i] === '.') dot = true;
+          i++;
+        }
+        tokens.push({ t: 'num', v: Number(line.slice(start, i)) });
+        continue;
+      }
+      if (/[A-Za-z_]/.test(ch)) {
+        let start = i;
+        while (i < len && /[A-Za-z0-9_]/.test(line[i])) i++;
+        const word = line.slice(start, i);
+        tokens.push({ t: 'id', v: word });
+        continue;
+      }
+      const two = line.slice(i, i + 2);
+      if (['**', '//', '==', '!=', '<=', '>='].includes(two)) {
+        tokens.push({ t: 'op', v: two });
+        i += 2;
+        continue;
+      }
+      if ('+-*/%()[].,<>'.includes(ch)) {
+        tokens.push({ t: 'op', v: ch });
+        i++;
+        continue;
+      }
+      return { ok: false, output: `SyntaxError: '${ch}'` };
+    }
+
+    if (tokens.length === 0) return { ok: true, output: '' };
+
+    // 2. 再帰下降パーサー＆安全評価
+    let pos = 0;
+    let steps = 0;
+    let printed = null;
+    const peek = () => tokens[pos] || null;
+    const consume = () => tokens[pos++];
+    const guard = () => { if (++steps > 200) throw new Error('LimitError'); };
+
+    const BUILTINS = {
+      print: (args) => {
+        printed = args.map((a) => pyFormatValue(a)).join(' ');
+        return null;
+      },
+      len: (args) => {
+        if (args.length !== 1) throw new Error('TypeError');
+        const a = args[0];
+        if (typeof a === 'string' || Array.isArray(a)) return a.length;
+        throw new Error('TypeError');
+      },
+      abs: (args) => Math.abs(Number(args[0]) || 0),
+      int: (args) => {
+        const n = parseInt(args[0], 10);
+        if (Number.isNaN(n)) throw new Error('ValueError');
+        return n;
+      },
+      float: (args) => {
+        const n = parseFloat(args[0]);
+        if (Number.isNaN(n)) throw new Error('ValueError');
+        return n;
+      },
+      str: (args) => (args.length === 0 ? '' : pyFormatValue(args[0])),
+      bool: (args) => Boolean(args[0]),
+      round: (args) => {
+        const n = Number(args[0]) || 0;
+        const d = args.length > 1 ? Math.max(0, Math.min(8, Number(args[1]) || 0)) : 0;
+        const f = Math.pow(10, d);
+        return Math.round(n * f) / f;
+      },
+      pow: (args) => Math.pow(Number(args[0]) || 0, Number(args[1]) || 0),
+      max: (args) => {
+        const flat = (args.length === 1 && Array.isArray(args[0])) ? args[0] : args;
+        return Math.max.apply(null, flat.map(Number));
+      },
+      min: (args) => {
+        const flat = (args.length === 1 && Array.isArray(args[0])) ? args[0] : args;
+        return Math.min.apply(null, flat.map(Number));
+      },
+      sum: (args) => {
+        const arr = Array.isArray(args[0]) ? args[0] : args;
+        return arr.reduce((acc, x) => acc + (Number(x) || 0), 0);
+      },
+      range: (args) => {
+        let start = 0, stop = 0, step = 1;
+        if (args.length === 1) stop = Number(args[0]) || 0;
+        else if (args.length >= 2) { start = Number(args[0]) || 0; stop = Number(args[1]) || 0; }
+        if (args.length >= 3) step = Number(args[2]) || 1;
+        if (step === 0) throw new Error('ValueError');
+        const out = [];
+        for (let k = start; (step > 0 ? k < stop : k > stop) && out.length < 30; k += step) out.push(k);
+        return out;
+      }
+    };
+
+    function parseOr() {
+      guard();
+      let left = parseAnd();
+      while (peek() && peek().t === 'id' && peek().v === 'or') {
+        consume();
+        const right = parseAnd();
+        left = left || right;
+      }
+      return left;
+    }
+
+    function parseAnd() {
+      guard();
+      let left = parseNot();
+      while (peek() && peek().t === 'id' && peek().v === 'and') {
+        consume();
+        const right = parseNot();
+        left = left && right;
+      }
+      return left;
+    }
+
+    function parseNot() {
+      guard();
+      if (peek() && peek().t === 'id' && peek().v === 'not') {
+        consume();
+        return !parseNot();
+      }
+      return parseCmp();
+    }
+
+    function parseCmp() {
+      guard();
+      let left = parseAdd();
+      while (peek() && peek().t === 'op' && ['==', '!=', '<', '<=', '>', '>='].includes(peek().v)) {
+        const op = consume().v;
+        const right = parseAdd();
+        if (op === '==') left = left === right;
+        else if (op === '!=') left = left !== right;
+        else if (op === '<') left = left < right;
+        else if (op === '<=') left = left <= right;
+        else if (op === '>') left = left > right;
+        else if (op === '>=') left = left >= right;
+      }
+      return left;
+    }
+
+    function parseAdd() {
+      guard();
+      let left = parseMul();
+      while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+        const op = consume().v;
+        const right = parseMul();
+        if (op === '+') {
+          if (typeof left === 'string' || typeof right === 'string') left = String(left) + String(right);
+          else if (Array.isArray(left) && Array.isArray(right)) left = left.concat(right);
+          else left = Number(left) + Number(right);
+        } else {
+          left = Number(left) - Number(right);
+        }
+      }
+      return left;
+    }
+
+    function parseMul() {
+      guard();
+      let left = parseUnary();
+      while (peek() && peek().t === 'op' && ['*', '/', '//', '%'].includes(peek().v)) {
+        const op = consume().v;
+        const right = parseUnary();
+        if (op === '*') {
+          if (typeof left === 'string' && typeof right === 'number') left = left.repeat(Math.max(0, Math.min(30, Math.floor(right))));
+          else if (typeof right === 'string' && typeof left === 'number') left = right.repeat(Math.max(0, Math.min(30, Math.floor(left))));
+          else left = Number(left) * Number(right);
+        } else if (op === '/') {
+          if (Number(right) === 0) throw new Error('ZeroDivisionError');
+          left = Number(left) / Number(right);
+        } else if (op === '//') {
+          if (Number(right) === 0) throw new Error('ZeroDivisionError');
+          left = Math.floor(Number(left) / Number(right));
+        } else if (op === '%') {
+          if (Number(right) === 0) throw new Error('ZeroDivisionError');
+          left = Number(left) % Number(right);
+        }
+      }
+      return left;
+    }
+
+    function parseUnary() {
+      guard();
+      if (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+        const op = consume().v;
+        const val = parseUnary();
+        return op === '-' ? -Number(val) : +Number(val);
+      }
+      return parsePow();
+    }
+
+    function parsePow() {
+      guard();
+      let base = parsePrimary();
+      if (peek() && peek().t === 'op' && peek().v === '**') {
+        consume();
+        const exp = parseUnary();
+        return Math.pow(Number(base), Number(exp));
+      }
+      return base;
+    }
+
+    function parsePrimary() {
+      guard();
+      const tok = peek();
+      if (!tok) throw new Error('SyntaxError');
+      if (tok.t === 'num' || tok.t === 'str') {
+        consume();
+        return tok.v;
+      }
+      if (tok.t === 'op' && tok.v === '(') {
+        consume();
+        const val = parseOr();
+        if (!peek() || peek().v !== ')') throw new Error('SyntaxError: )不足');
+        consume();
+        return val;
+      }
+      if (tok.t === 'op' && tok.v === '[') {
+        consume();
+        const arr = [];
+        if (peek() && peek().v !== ']') {
+          arr.push(parseOr());
+          while (peek() && peek().v === ',') {
+            consume();
+            if (peek() && peek().v === ']') break;
+            arr.push(parseOr());
+          }
+        }
+        if (!peek() || peek().v !== ']') throw new Error('SyntaxError: ]不足');
+        consume();
+        return arr;
+      }
+      if (tok.t === 'id') {
+        consume();
+        if (tok.v === 'True') return true;
+        if (tok.v === 'False') return false;
+        if (tok.v === 'None') return null;
+        if (peek() && peek().t === 'op' && peek().v === '(') {
+          consume();
+          const args = [];
+          if (peek() && peek().v !== ')') {
+            args.push(parseOr());
+            while (peek() && peek().v === ',') {
+              consume();
+              if (peek() && peek().v === ')') break;
+              args.push(parseOr());
+            }
+          }
+          if (!peek() || peek().v !== ')') throw new Error('SyntaxError: )不足');
+          consume();
+          const fn = BUILTINS[tok.v];
+          if (!fn) throw new Error(`NameError: ${tok.v}`);
+          return fn(args);
+        }
+        throw new Error(`NameError: ${tok.v}`);
+      }
+      throw new Error('SyntaxError');
+    }
+
+    try {
+      const result = parseOr();
+      if (pos < tokens.length) return { ok: false, output: 'SyntaxError' };
+      const finalText = printed !== null ? printed : (result === null || result === undefined ? '' : pyFormatValue(result));
+      return { ok: true, output: String(finalText).slice(0, 50) };
+    } catch (err) {
+      return { ok: false, output: String(err && err.message ? err.message : 'Error').slice(0, 50) };
+    }
+  }
+
   // ピン構造: { id, label }
   // 各ブロックの evaluate(inputs, state, ctx) は出力オブジェクト { [outPinId]: 0 | 1 } を返す
   const BLOCK_DEFS = [
@@ -1099,18 +1420,17 @@
       short: 'CUT',
       category: 'routing',
       color: '#c62828',
-      width: 114,
-      height: 62,
-      interactive: true,
+      width: 126,
+      height: 76,
       inputs: [
-        { id: 'in', label: 'IN' }
+        { id: 'in', label: 'IN' },
+        { id: 'pwr', label: '電力' }
       ],
       outputs: [{ id: 'out', label: 'OUT' }],
-      description: '電気を遮断するブロック（入力1ピン）。本体クリックで遮断ON/OFFを切り替える。',
-      initState: () => ({ blocked: true, activeCut: true }),
-      onClick: (st) => { st.blocked = !st.blocked; },
+      description: '「電力」ピンに電力が供給されている場合だけINの信号を遮断する。電力がないときはそのまま通電する。',
+      initState: () => ({ activeCut: false }),
       evaluate: (inp, st) => {
-        const isCut = !!st.blocked;
+        const isCut = !!inp.pwr;
         st.activeCut = isCut;
         return { out: isCut ? 0 : (inp.in || 0) };
       }
@@ -1395,12 +1715,45 @@
         { id: 'clr', label: '消去' }
       ],
       outputs: [],
-      description: '最大50文字。「入力」ピンにはどんな出力ピンも接続でき、文字・数値・色・画面・オンライン・論理ゲートの状態をリアルタイム表示。',
-      initState: () => ({ text: '', prevClk: 0, liveNum: null, liveText: null, liveStatus: null }),
+      description: '最大50文字。「入力」ピンで文字・数値・状態をリアルタイム表示。B0〜B6(7bit ASCII)や入力ピンを「書込」立ち上がりで追記、「消去」でクリア（B0〜B6=8で1文字削除）。',
+      initState: () => ({ text: '', prevClk: 0, liveNum: null, liveText: null, liveStatus: null, binCode: 0, binChar: '', hasBinInput: false, cleared: false }),
       evaluate: (inp, st, ctx) => {
-        if (inp.clr) {
-          st.text = '';
+        const clr = !!inp.clr;
+        st.cleared = clr;
+
+        // B0〜B6 (7bit ASCII) の接続＆値を常に評価
+        const binPins = ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6'];
+        let hasBinWire = false;
+        if (ctx && ctx.getSourceBlock) {
+          for (let i = 0; i < binPins.length; i++) {
+            if (ctx.getSourceBlock(ctx.blockId, binPins[i])) {
+              hasBinWire = true;
+              break;
+            }
+          }
         }
+        const binCode =
+          (inp.b0 ? 1 : 0) |
+          ((inp.b1 ? 1 : 0) << 1) |
+          ((inp.b2 ? 1 : 0) << 2) |
+          ((inp.b3 ? 1 : 0) << 3) |
+          ((inp.b4 ? 1 : 0) << 4) |
+          ((inp.b5 ? 1 : 0) << 5) |
+          ((inp.b6 ? 1 : 0) << 6);
+        st.hasBinInput = hasBinWire || binCode > 0;
+        st.binCode = binCode;
+        st.binChar = (binCode >= 32 && binCode <= 126) ? String.fromCharCode(binCode) : (binCode === 8 ? 'BS' : '');
+
+        // 消去ピンON時はテキスト・ライブ表示を完全クリアし、同時書き込みを防止
+        if (clr) {
+          st.text = '';
+          st.liveNum = null;
+          st.liveText = null;
+          st.liveStatus = null;
+          st.prevClk = inp.clk ? 1 : 0;
+          return {};
+        }
+
         const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'num') : null;
         const raw = inp.num;
         const hasNum = raw && typeof raw === 'object' && raw.__kind === 'num';
@@ -1430,26 +1783,22 @@
           st.liveStatus = null;
         }
 
+        // 書込(CLK)の立ち上がり (0→1) でテキスト追記
         const clk = inp.clk ? 1 : 0;
         if (clk && !st.prevClk) {
-          if (hasText) {
+          if (st.hasBinInput) {
+            if (binCode === 8) {
+              // ASCII 8 (BS): 末尾1文字削除
+              st.text = st.text.slice(0, -1);
+            } else if (binCode >= 32 && binCode <= 126) {
+              st.text = (st.text + String.fromCharCode(binCode)).slice(-50);
+            }
+          } else if (hasText) {
             st.text = (st.text + st.liveText).slice(-50);
           } else if (hasNum) {
             st.text = (st.text + String(raw.value) + ' ').slice(-50);
           } else if (st.liveStatus) {
             st.text = (st.text + st.liveStatus + ' ').slice(-50);
-          } else {
-            const code =
-              (inp.b0 ? 1 : 0) |
-              ((inp.b1 ? 1 : 0) << 1) |
-              ((inp.b2 ? 1 : 0) << 2) |
-              ((inp.b3 ? 1 : 0) << 3) |
-              ((inp.b4 ? 1 : 0) << 4) |
-              ((inp.b5 ? 1 : 0) << 5) |
-              ((inp.b6 ? 1 : 0) << 6);
-            if (code >= 32 && code <= 126) {
-              st.text = (st.text + String.fromCharCode(code)).slice(-50);
-            }
           }
         }
         st.prevClk = clk;
@@ -1502,6 +1851,43 @@
           : (inp.num ? 1 : 0);
         st.text = String(val);
         return { txt: { __kind: 'text', text: st.text } };
+      }
+    },
+    {
+      type: 'python_exec',
+      name: 'python',
+      short: 'PY',
+      category: 'output',
+      color: '#3776ab',
+      width: 174,
+      height: 92,
+      inputs: [
+        { id: 'pwr', label: '電源' },
+        { id: 'code', label: '文字' }
+      ],
+      outputs: [{ id: 'out', label: '出力' }],
+      description: '文字ブロック(1行のPythonコード)と電源を接続し、テキスト画面へつなぐと実行結果を出力する（例: print(100) → 100）。',
+      initState: () => ({ powered: false, lastCode: '', lastOutput: '', error: false }),
+      evaluate: (inp, st) => {
+        const powered = !!inp.pwr;
+        st.powered = powered;
+        if (!powered) {
+          st.error = false;
+          return { out: 0 };
+        }
+        const codeStr = (inp.code && typeof inp.code === 'object' && inp.code.__kind === 'text')
+          ? String(inp.code.text || '')
+          : '';
+        st.lastCode = codeStr.split(/\r?\n/)[0].trim();
+        if (!st.lastCode) {
+          st.lastOutput = '';
+          st.error = false;
+          return { out: 0 };
+        }
+        const res = runSafePythonLine(st.lastCode);
+        st.lastOutput = res.output;
+        st.error = !res.ok;
+        return { out: { __kind: 'text', text: res.output } };
       }
     },
     {
@@ -1672,13 +2058,14 @@
       category: 'screen',
       color: '#ff5722',
       width: 196,
-      height: 214,
+      height: 232,
       inputs: [
         { id: 'in', label: '画素' },
         { id: 'objType', label: 'オブジェクトタイプ' },
         { id: 'nameTxt', label: '名前' },
         { id: 'col', label: '色' },
         { id: 'sizeNum', label: '大きさ' },
+        { id: 'speedNum', label: 'スピード' },
         { id: 'txt', label: '文字' },
         { id: 'up', label: '上' },
         { id: 'down', label: '下' },
@@ -1700,6 +2087,7 @@
         }
         if (t === 1) {
           return base.concat([
+            { id: 'speedNum', label: 'スピード' },
             { id: 'up', label: '上' },
             { id: 'down', label: '下' },
             { id: 'left', label: '左' },
@@ -1707,12 +2095,15 @@
           ]);
         }
         if (t === 2) {
-          return base.concat([{ id: 'clk', label: 'CLK' }]);
+          return base.concat([
+            { id: 'speedNum', label: 'スピード' },
+            { id: 'clk', label: 'CLK' }
+          ]);
         }
         return base;
       },
       outputs: [{ id: 'out', label: '作成' }],
-      description: '画面画素数に接続。オブジェクトタイプに数値(0=文字 / 1=操作 / 2=移動 / 3以上=エラー)を接続すると専用ピンに変化。画素数 > 大きさで作成。',
+      description: '画面画素数に接続。オブジェクトタイプに数値(0=文字 / 1=操作 / 2=移動 / 3以上=エラー)を接続。操作・移動タイプは1秒に{スピード}回移動する。',
       initState: () => ({
         objName: 'obj1',
         objType: 1,
@@ -1720,15 +2111,16 @@
         color: '#38bdf8',
         effColor: '#38bdf8',
         size: 1,
+        speed: 5,
+        effSpeed: 5,
         pattern: 'bounce',
         x: 4,
         y: 4,
         dx: 1,
         dy: 1,
-        stepTick: -10,
+        lastMoveTime: 0,
         prevAnyDir: false,
         prevClk: 0,
-        lastTick: 0,
         orbitStep: 0,
         error: '',
         active: false,
@@ -1789,6 +2181,15 @@
         st.active = true;
         const maxPos = Math.max(0, res - reqSize);
 
+        // スピード（1秒に{スピード}回移動、1〜30回/秒）
+        const extSpeed = (inp.speedNum && typeof inp.speedNum === 'object' && inp.speedNum.__kind === 'num')
+          ? Number(inp.speedNum.value)
+          : null;
+        const speed = Math.max(1, Math.min(30, Math.round(extSpeed !== null ? extSpeed : (st.speed || 5))));
+        st.effSpeed = speed;
+        const moveIntervalMs = 1000 / speed;
+        const now = Date.now();
+
         if (rawType === 0) {
           // 0: 文字タイプ
           const extText = (inp.txt && typeof inp.txt === 'object' && inp.txt.__kind === 'text') ? inp.txt.text : null;
@@ -1796,34 +2197,33 @@
           st.x = Math.floor((res - reqSize) / 2);
           st.y = Math.floor((res - reqSize) / 2);
         } else if (rawType === 1) {
-          // 1: 操作タイプ
-          if (st.stepTick > ctx.tick) st.stepTick = -10;
+          // 1: 操作タイプ（1秒にspeed回移動）
           const anyDir = !!(inp.up || inp.down || inp.left || inp.right);
-          if (anyDir && (!st.prevAnyDir || ctx.tick - st.stepTick >= 3)) {
+          if (anyDir && (!st.prevAnyDir || (now - (st.lastMoveTime || 0)) >= moveIntervalMs)) {
             if (inp.up) st.y -= 1;
             if (inp.down) st.y += 1;
             if (inp.left) st.x -= 1;
             if (inp.right) st.x += 1;
-            st.stepTick = ctx.tick;
+            st.lastMoveTime = now;
           }
           st.prevAnyDir = anyDir;
           st.x = Math.max(0, Math.min(maxPos, st.x));
           st.y = Math.max(0, Math.min(maxPos, st.y));
         } else if (rawType === 2) {
-          // 2: 移動タイプ
-          if (st.lastTick > ctx.tick) st.lastTick = 0;
+          // 2: 移動タイプ（1秒にspeed回移動）
           const clkConnected = !!(ctx && ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'clk'));
           const clk = inp.clk ? 1 : 0;
+          const timeReady = (now - (st.lastMoveTime || 0)) >= moveIntervalMs;
           let trigger = false;
           if (clkConnected) {
-            trigger = (clk && !st.prevClk) || (clk && ctx.tick - st.lastTick >= 5);
+            trigger = (clk && !st.prevClk) || (clk && timeReady);
           } else {
-            trigger = (ctx.tick - st.lastTick >= 5);
+            trigger = timeReady;
           }
           st.prevClk = clk;
 
           if (trigger) {
-            st.lastTick = ctx.tick;
+            st.lastMoveTime = now;
             if (st.pattern === 'horizontal') {
               st.x += (st.dx || 1);
               if (st.x >= maxPos) { st.x = maxPos; st.dx = -1; }
@@ -1886,8 +2286,8 @@
       height: 86,
       inputs: [{ id: 'showPwr', label: '表示電力' }],
       outputs: [{ id: 'out', label: 'オブジェクト' }],
-      description: '画面完成・オブジェクト接触に接続。右下設定でオブジェクトを選択。表示電力で表示/非表示を制御（同じオブジェクトで表示電力を繋げるのは1個まで）。',
-      initState: () => ({ objectName: '', exists: false, visible: true, objType: -1 }),
+      description: '画面完成・オブジェクト接触に接続。右下設定でオブジェクトを選択。表示電力がONのときのみ表示される（同じオブジェクトで表示電力を繋げるのは1個まで）。',
+      initState: () => ({ objectName: '', exists: false, visible: false, objType: -1 }),
       evaluate: (inp, st, ctx) => {
         const name = String(st.objectName || '').trim();
         const obj = name && ctx && ctx.sim ? ctx.sim.getScreenObject(name) : null;
@@ -1900,13 +2300,10 @@
         st.exists = true;
         st.objType = obj.objType;
 
-        // 同じオブジェクト名の中で表示電力(showPwr)が接続されているブロックがあるか判定
+        // 表示電力(showPwr)が接続されており、かつ電力ONのときだけ表示（未接続・OFFなら非表示）
         const sim = ctx.sim;
         const controllerBlock = sim.getObjectVisibilityController(name);
-        let visible = true;
-        if (controllerBlock) {
-          visible = !!controllerBlock.inputValues.showPwr;
-        }
+        const visible = !!(controllerBlock && controllerBlock.inputValues.showPwr);
         st.visible = visible;
 
         const layers = obj.baseLayers ? obj.baseLayers.slice() : [];
@@ -2202,6 +2599,138 @@
         }
         st.updated = false;
         return { done: 0 };
+      }
+    },
+    {
+      type: 'var_add',
+      name: '変数加算・減算',
+      short: 'V±',
+      category: 'variable',
+      color: '#db2777',
+      width: 156,
+      height: 102,
+      inputs: [
+        { id: 'target', label: '変数' },
+        { id: 'delta', label: '増減値' },
+        { id: 'trig', label: '実行' }
+      ],
+      outputs: [{ id: 'val', label: '結果' }],
+      description: '「変数」ブロックにつなぎ、「実行」ピンへ電気が入った瞬間に変数の数値へ「増減値」（未接続なら+1、負数なら減算）を加算して保存する。',
+      initState: () => ({ targetName: '', prevTrig: 0, lastResult: 0 }),
+      evaluate: (inp, st, ctx) => {
+        const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'target') : null;
+        if (!srcBlk || srcBlk.type !== 'var_ref' || !srcBlk.state.varName || !ctx.sim || !ctx.sim.hasVariable(srcBlk.state.varName)) {
+          st.targetName = '';
+          st.prevTrig = inp.trig ? 1 : 0;
+          return { val: 0 };
+        }
+        const name = srcBlk.state.varName;
+        st.targetName = name;
+        const curRaw = ctx.sim.getVariableValue(name);
+        const curNum = (curRaw && typeof curRaw === 'object' && curRaw.__kind === 'num')
+          ? Number(curRaw.value) || 0
+          : (Number(curRaw) || 0);
+        const delta = (inp.delta && typeof inp.delta === 'object' && inp.delta.__kind === 'num')
+          ? Number(inp.delta.value) || 0
+          : 1;
+        const trig = inp.trig ? 1 : 0;
+        let nextNum = curNum;
+        if (trig && !st.prevTrig) {
+          nextNum = curNum + delta;
+          ctx.sim.setVariableValue(name, { __kind: 'num', value: nextNum });
+        }
+        st.prevTrig = trig;
+        st.lastResult = nextNum;
+        return { val: { __kind: 'num', value: nextNum } };
+      }
+    },
+    {
+      type: 'var_copy',
+      name: '変数コピー',
+      short: 'V→V',
+      category: 'variable',
+      color: '#ec4899',
+      width: 158,
+      height: 102,
+      inputs: [
+        { id: 'src', label: '元変数' },
+        { id: 'dst', label: '先変数' },
+        { id: 'trig', label: '実行' }
+      ],
+      outputs: [{ id: 'done', label: '完了' }],
+      description: '「実行」ピンへ電気が入ると（未接続なら常時）、元変数の中身を先変数へそのままコピー保存する。ハイスコア保存などに便利。',
+      initState: () => ({ srcName: '', dstName: '', copied: false, prevTrig: 0 }),
+      evaluate: (inp, st, ctx) => {
+        const srcBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'src') : null;
+        const dstBlk = ctx && ctx.getSourceBlock ? ctx.getSourceBlock(ctx.blockId, 'dst') : null;
+        const sName = srcBlk && srcBlk.type === 'var_ref' ? srcBlk.state.varName : '';
+        const dName = dstBlk && dstBlk.type === 'var_ref' ? dstBlk.state.varName : '';
+        st.srcName = sName || '';
+        st.dstName = dName || '';
+        if (!sName || !dName || !ctx.sim || !ctx.sim.hasVariable(sName) || !ctx.sim.hasVariable(dName)) {
+          st.copied = false;
+          st.prevTrig = inp.trig ? 1 : 0;
+          return { done: 0 };
+        }
+        const trigConnected = !!(ctx.getSourceBlock && ctx.getSourceBlock(ctx.blockId, 'trig'));
+        const trig = inp.trig ? 1 : 0;
+        const shouldCopy = !trigConnected || (trig && !st.prevTrig);
+        st.prevTrig = trig;
+        if (shouldCopy) {
+          const val = ctx.sim.getVariableValue(sName);
+          const cloned = (val && typeof val === 'object') ? JSON.parse(JSON.stringify(val)) : val;
+          ctx.sim.setVariableValue(dName, cloned);
+          st.copied = true;
+          return { done: 1 };
+        }
+        st.copied = false;
+        return { done: 0 };
+      }
+    },
+    {
+      type: 'var_cmp',
+      name: '変数比較',
+      short: 'V?',
+      category: 'variable',
+      color: '#a21caf',
+      width: 158,
+      height: 102,
+      inputs: [
+        { id: 'varA', label: 'A' },
+        { id: 'varB', label: 'B' }
+      ],
+      outputs: [
+        { id: 'eq', label: 'A=B' },
+        { id: 'gt', label: 'A>B' },
+        { id: 'lt', label: 'A<B' }
+      ],
+      description: '変数Aと変数B（または数値・文字ブロック）を比較し、A=B / A>B / A<B の条件に応じて電力(1)を出力する。',
+      initState: () => ({ symbol: '=', previewA: '0', previewB: '0' }),
+      evaluate: (inp, st) => {
+        const unwrap = (v) => {
+          if (v && typeof v === 'object' && v.__kind === 'num') return { kind: 'num', v: Number(v.value) || 0, label: String(v.value) };
+          if (v && typeof v === 'object' && v.__kind === 'text') return { kind: 'text', v: String(v.text || ''), label: `"${String(v.text || '').slice(0, 5)}"` };
+          if (v && typeof v === 'object' && v.__kind === 'color') return { kind: 'text', v: String(v.color || ''), label: String(v.color || '') };
+          return { kind: 'num', v: Number(v) || 0, label: String(Number(v) || 0) };
+        };
+        const a = unwrap(inp.varA);
+        const b = unwrap(inp.varB);
+        st.previewA = a.label;
+        st.previewB = b.label;
+        if (a.kind === 'text' || b.kind === 'text') {
+          const sa = String(a.v);
+          const sb = String(b.v);
+          const eq = sa === sb ? 1 : 0;
+          const gt = sa > sb ? 1 : 0;
+          const lt = sa < sb ? 1 : 0;
+          st.symbol = eq ? '=' : (gt ? '>' : '<');
+          return { eq, gt, lt };
+        }
+        const eq = a.v === b.v ? 1 : 0;
+        const gt = a.v > b.v ? 1 : 0;
+        const lt = a.v < b.v ? 1 : 0;
+        st.symbol = eq ? '=' : (gt ? '>' : '<');
+        return { eq, gt, lt };
       }
     },
 

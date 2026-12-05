@@ -332,6 +332,7 @@
           { fromBlockId: 'b_8', fromPin: 'out', toBlockId: 'b_11', toPin: 'txt' },
           { fromBlockId: 'b_9', fromPin: 'val', toBlockId: 'b_11', toPin: 'sizeNum' },
           { fromBlockId: 'b_10', fromPin: 'col', toBlockId: 'b_11', toPin: 'col' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_12', toPin: 'showPwr' },
           { fromBlockId: 'b_12', fromPin: 'out', toBlockId: 'b_13', toPin: 'in1' },
           { fromBlockId: 'b_13', fromPin: 'out', toBlockId: 'b_14', toPin: 'in' }
         ]
@@ -373,6 +374,7 @@
           { fromBlockId: 'b_5', fromPin: 'out', toBlockId: 'b_8', toPin: 'in' },
           { fromBlockId: 'b_6', fromPin: 'val', toBlockId: 'b_8', toPin: 'objType' },
           { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_8', toPin: 'sizeNum' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_9', toPin: 'showPwr' },
           { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in1' },
           { fromBlockId: 'b_10', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' }
         ]
@@ -415,6 +417,7 @@
           { fromBlockId: 'b_5', fromPin: 'val', toBlockId: 'b_8', toPin: 'objType' },
           { fromBlockId: 'b_6', fromPin: 'out', toBlockId: 'b_8', toPin: 'left' },
           { fromBlockId: 'b_7', fromPin: 'out', toBlockId: 'b_8', toPin: 'right' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_9', toPin: 'showPwr' },
           { fromBlockId: 'b_9', fromPin: 'out', toBlockId: 'b_10', toPin: 'in1' },
           { fromBlockId: 'b_10', fromPin: 'out', toBlockId: 'b_11', toPin: 'in' }
         ]
@@ -798,6 +801,8 @@
           { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_12', toPin: 'objType' },
           { fromBlockId: 'b_7', fromPin: 'val', toBlockId: 'b_12', toPin: 'sizeNum' },
           { fromBlockId: 'b_10', fromPin: 'col', toBlockId: 'b_12', toPin: 'col' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_13', toPin: 'showPwr' },
+          { fromBlockId: 'b_1', fromPin: 'out', toBlockId: 'b_14', toPin: 'showPwr' },
           { fromBlockId: 'b_13', fromPin: 'out', toBlockId: 'b_17', toPin: 'in1' },
           { fromBlockId: 'b_14', fromPin: 'out', toBlockId: 'b_17', toPin: 'in2' },
           { fromBlockId: 'b_17', fromPin: 'out', toBlockId: 'b_18', toPin: 'in' },

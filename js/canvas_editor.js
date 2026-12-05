@@ -1432,6 +1432,32 @@
         ctx.fillStyle = b.state.updated ? '#69f0ae' : '#64748b';
         ctx.font = '9px sans-serif';
         ctx.fillText(b.state.updated ? '書込済' : '待機', cx + 4, cy + 12);
+      } else if (b.type === 'var_add') {
+        ctx.fillStyle = b.state.targetName ? '#f472b6' : '#94a3b8';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.targetName ? `$${b.state.targetName.slice(0, 7)}±` : '変数未接続', cx + 4, cy - 8);
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(`=${b.state.lastResult ?? 0}`, cx + 4, cy + 11);
+      } else if (b.type === 'var_copy') {
+        ctx.fillStyle = (b.state.srcName && b.state.dstName) ? '#f472b6' : '#94a3b8';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        const s = b.state.srcName ? `$${b.state.srcName.slice(0, 4)}` : '?';
+        const d = b.state.dstName ? `$${b.state.dstName.slice(0, 4)}` : '?';
+        ctx.fillText(`${s}→${d}`, cx + 4, cy - 6);
+        ctx.fillStyle = b.state.copied ? '#69f0ae' : '#64748b';
+        ctx.font = '9px sans-serif';
+        ctx.fillText(b.state.copied ? 'コピー済' : '待機', cx + 4, cy + 11);
+      } else if (b.type === 'var_cmp') {
+        ctx.fillStyle = '#e879f9';
+        ctx.font = 'bold 15px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(b.state.symbol || '=', cx, cy - 8);
+        ctx.fillStyle = '#fde047';
+        ctx.font = '9px monospace';
+        ctx.fillText(`${String(b.state.previewA || '0').slice(0, 5)} ${b.state.symbol || '='} ${String(b.state.previewB || '0').slice(0, 5)}`, cx, cy + 12);
       } else if (b.type === 'loop_block') {
         ctx.fillStyle = b.state.running ? '#69f0ae' : '#94a3b8';
         ctx.font = 'bold 11px sans-serif';
@@ -1498,6 +1524,23 @@
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`"${String(b.state.text ?? '0').slice(0, 8)}"`, cx + 2, cy + 1);
+      } else if (b.type === 'python_exec') {
+        ctx.fillStyle = themeStyle.innerWellBg;
+        this._roundRect(ctx, b.x + 38, cy - 22, def.width - 76, 44, 6);
+        ctx.fill();
+        ctx.strokeStyle = b.state.error ? '#ef4444' : (b.state.powered ? '#38bdf8' : '#334155');
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = b.state.powered ? '#ffd43b' : '#64748b';
+        ctx.fillText(b.state.powered ? '🐍 RUN' : '🐍 OFF', cx, cy - 9);
+
+        ctx.font = 'bold 10px monospace';
+        ctx.fillStyle = b.state.error ? '#fca5a5' : (b.state.powered ? '#69f0ae' : '#64748b');
+        const disp = b.state.powered ? (b.state.lastOutput || '---') : '待機';
+        ctx.fillText(String(disp).slice(0, 10), cx, cy + 9);
       } else if (b.type === 'slider_bar') {
         this._drawSliderBar(ctx, b, this._getSliderTrack(b));
       } else if (b.type === 'block_mirror') {
@@ -1560,8 +1603,12 @@
           ctx.fillText((b.state.effName || b.state.objName || 'obj1').slice(0, 9), rx + 21, cy + 4);
           ctx.fillStyle = '#94a3b8';
           ctx.font = '9px sans-serif';
-          ctx.fillText(tLabel, rx + 21, cy + 19);
-          ctx.fillText(b.state.objType === 0 ? `"${(b.state.text || '').slice(0, 6)}"` : `(${b.state.x},${b.state.y}) Sz:${b.state.size}`, rx + 21, cy + 33);
+          ctx.fillText(tLabel, rx + 21, cy + 18);
+          ctx.fillText(b.state.objType === 0 ? `"${(b.state.text || '').slice(0, 6)}"` : `(${b.state.x},${b.state.y}) Sz:${b.state.size}`, rx + 21, cy + 31);
+          if (b.state.objType === 1 || b.state.objType === 2) {
+            ctx.fillStyle = '#7dd3fc';
+            ctx.fillText(`⚡${b.state.effSpeed || b.state.speed || 5}回/秒`, rx + 21, cy + 44);
+          }
         }
       } else if (b.type === 'scr_obj') {
         ctx.fillStyle = b.state.exists ? (b.state.visible ? '#69f0ae' : '#f59e0b') : '#64748b';
@@ -1791,31 +1838,51 @@
         ctx.fillText(`DEC:${b.state.code || 0}`, b.x + 90, b.y + 106);
         ctx.fillText((b.state.code || 0).toString(2).padStart(7, '0'), b.x + 90, b.y + 136);
       } else if (b.type === 'text_screen') {
+        const sx = b.x + 52;
+        const sy = b.y + 30;
+        const sw = 146;
+        const sh = 194;
+        ctx.save();
         ctx.fillStyle = '#08120c';
-        this._roundRect(ctx, b.x + 52, b.y + 30, 146, 194, 6);
+        this._roundRect(ctx, sx, sy, sw, sh, 6);
         ctx.fill();
-        ctx.strokeStyle = '#43a047';
+        ctx.strokeStyle = b.state.cleared ? '#ef5350' : '#43a047';
         ctx.stroke();
+
+        ctx.beginPath();
+        ctx.rect(sx + 2, sy + 2, sw - 4, sh - 4);
+        ctx.clip();
+
         ctx.fillStyle = '#69f0ae';
-        ctx.font = 'bold 13px monospace';
+        ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'left';
         const txt = (b.state.text || '').slice(0, 50);
         for (let idx = 0; idx < 5; idx++) {
           const line = txt.slice(idx * 10, (idx + 1) * 10);
-          if (line) ctx.fillText(line, b.x + 58, b.y + 50 + idx * 20);
+          if (line) ctx.fillText(line, sx + 6, sy + 20 + idx * 19);
         }
+
         if (b.state.liveStatus !== null && b.state.liveStatus !== undefined) {
           ctx.fillStyle = '#fde047';
-          ctx.font = 'bold 12px monospace';
+          ctx.font = 'bold 11px monospace';
           const stStr = String(b.state.liveStatus);
-          ctx.fillText(stStr.slice(0, 14), b.x + 58, b.y + 166);
-          if (stStr.length > 14) {
-            ctx.fillText(stStr.slice(14, 28), b.x + 58, b.y + 184);
+          ctx.fillText(stStr.slice(0, 13), sx + 6, sy + 132);
+          if (stStr.length > 13) {
+            ctx.fillText(stStr.slice(13, 26), sx + 6, sy + 148);
           }
         }
+
+        if (b.state.hasBinInput) {
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = 'bold 10px monospace';
+          const chDisp = b.state.binChar ? `'${b.state.binChar}'` : '(無効)';
+          ctx.fillText(`BIN:${b.state.binCode} ${chDisp}`, sx + 6, sy + 167);
+        }
+
         ctx.fillStyle = '#4caf50';
         ctx.font = '9px monospace';
-        ctx.fillText(`${txt.length}/50 chars`, b.x + 58, b.y + 212);
+        ctx.fillText(b.state.cleared ? '🧹 消去中 (0/50)' : `${txt.length}/50 chars`, sx + 6, sy + 183);
+        ctx.restore();
       } else if (b.type === 'counter_dec') {
           ctx.fillStyle = '#0e141f';
           this._roundRect(ctx, cx - 18, cy - 16, 36, 32, 5);

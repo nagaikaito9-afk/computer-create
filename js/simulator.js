@@ -265,9 +265,12 @@
         return { ok: true };
       }
 
-      // 変数内容変更の「変数(target)」ピンには変数ブロックのみ接続可能
-      if (tt === 'var_set' && toPin === 'target' && ft !== 'var_ref') {
-        return { ok: false, reason: '変数内容変更の「変数」ピンには「変数」ブロックを接続してください' };
+      // 変数内容変更・変数加算減算・変数コピーの変数ピンには変数ブロックのみ接続可能
+      if ((tt === 'var_set' || tt === 'var_add') && toPin === 'target' && ft !== 'var_ref') {
+        return { ok: false, reason: '「変数」ピンには「変数」ブロックを接続してください' };
+      }
+      if (tt === 'var_copy' && (toPin === 'src' || toPin === 'dst') && ft !== 'var_ref') {
+        return { ok: false, reason: '変数コピーの元変数・先変数ピンには「変数」ブロックを接続してください' };
       }
 
       // 画面オブジェクト作成の「画素(in)」ピンは画面画素数へ接続

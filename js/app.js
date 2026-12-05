@@ -566,6 +566,17 @@
         });
         addRow('オブジェクト名:', nameInp);
 
+        const spdInp = document.createElement('input');
+        spdInp.type = 'number';
+        spdInp.min = '1';
+        spdInp.max = '30';
+        spdInp.value = String(blk.state.speed || 5);
+        spdInp.addEventListener('input', () => {
+          const v = Math.max(1, Math.min(30, parseInt(spdInp.value, 10) || 5));
+          blk.state.speed = v;
+        });
+        addRow('スピード(回/秒):', spdInp);
+
         const patSel = document.createElement('select');
         [
           ['horizontal', '左右に往復'],
